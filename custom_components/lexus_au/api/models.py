@@ -9,8 +9,6 @@ from typing import Any
 
 @dataclass(slots=True)
 class LexusAUToken:
-    """Authentication token set for the Lexus Australia backend."""
-
     access_token: str
     id_token: str
     refresh_token: str | None
@@ -19,69 +17,54 @@ class LexusAUToken:
 
     @property
     def is_expired(self) -> bool:
-        """Return true when the token should no longer be used."""
         return datetime.now(UTC) >= self.expires_at
 
     @property
     def should_refresh(self) -> bool:
-        """Return true shortly before token expiry."""
         return datetime.now(UTC) >= self.expires_at - timedelta(seconds=60)
 
 
 @dataclass(slots=True)
 class LexusAUVehicleOverview:
-    """High-level information about the configured vehicle."""
-
     vin: str
     nickname: str | None = None
     model_name: str | None = None
     model_year: str | None = None
+    generation: str | None = None
+    region: str | None = None
+    ev_vehicle: bool = False
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def display_name(self) -> str:
-        """Return the best available user-facing name."""
-        if self.nickname:
-            return self.nickname
-        if self.model_name:
-            return self.model_name
-        return self.vin
+        return self.nickname or self.model_name or self.vin
 
     @classmethod
-    def from_guid_payload(
-        cls, payload: dict[str, Any], expected_vin: str
-    ) -> "LexusAUVehicleOverview":
-        """Best-effort parse of the `/v2/vehicle/guid` payload."""
+    def from_guid_payload(cls, payload: dict[str, Any], expected_vin: str) -> "LexusAUVehicleOverview":
         for candidate in _collect_objects(payload):
-            vin = _pick_first_string(candidate, ("vin", "VIN"))
-            if not vin or vin.upper() != expected_vin.upper():
-                continue
-            return cls(
-                vin=vin,
-                nickname=_pick_first_string(candidate, ("nickName", "nickname", "alias")),
-                model_name=_pick_first_string(
-                    candidate,
-                    ("modelName", "vehicleModel", "model", "gradeName"),
-                ),
-                model_year=_pick_first_string(candidate, ("modelYear", "year")),
-                raw=candidate,
-            )
-
+            vin = _first_string(candidate, "vin", "VIN")
+            if vin and vin.upper() == expected_vin.upper():
+                return cls(
+                    vin=vin,
+                    nickname=_first_string(candidate, "nickName", "nickname"),
+                    model_name=_first_string(candidate, "modelName", "modelDescription"),
+                    model_year=_first_string(candidate, "modelYear"),
+                    generation=_first_string(candidate, "generation"),
+                    region=_first_string(candidate, "region"),
+                    ev_vehicle=bool(candidate.get("evVehicle")),
+                    raw=candidate,
+                )
         return cls(vin=expected_vin, raw=payload)
 
 
 @dataclass(slots=True)
 class LexusAUDoorState:
-    """State of an individual door or opening."""
-
     closed: bool | None = None
     locked: bool | None = None
 
 
 @dataclass(slots=True)
 class LexusAUStatus:
-    """Normalized vehicle status derived from AU remote status payloads."""
-
     fetched_at: datetime
     latitude: float | None = None
     longitude: float | None = None
@@ -113,296 +96,170 @@ class LexusAUStatus:
     last_vehicle_update: datetime | None = None
     caution_count: int | None = None
     engine_running: bool | None = None
+    battery_level: float | None = None
+    ev_range: float | None = None
+    ev_range_with_climate: float | None = None
+    ev_range_unit: str | None = None
+    remaining_charge_time_minutes: int | None = None
     all_doors_locked: bool | None = None
     driver_door_locked: bool | None = None
+    hazards_on: bool | None = None
     door_states: dict[str, LexusAUDoorState] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "LexusAUStatus":
-        """Create a normalized status object from an AU API payload."""
-        status_payload = _status_payload(payload)
-        latitude, longitude = _extract_location(status_payload)
-        location_display_name = _extract_location_display_name(status_payload)
-        location_updated_at = _extract_timestamp(
-            status_payload,
-            ("locationAcquisitionDatetime", "lastTimestamp"),
-        )
-        fuel_level, fuel_unit = _extract_numeric(status_payload, ("fuelLevel", "fugage"))
-        distance_to_empty, distance_unit = _extract_numeric(
-            status_payload, ("distanceToEmpty", "range", "rage")
-        )
-        odometer, odometer_unit = _extract_numeric(status_payload, ("odometer", "odo"))
-        trip_a, trip_a_unit = _extract_trip_distance(status_payload, "Trip A")
-        trip_b, trip_b_unit = _extract_trip_distance(status_payload, "Trip B")
-        speed, speed_unit = _extract_numeric(status_payload, ("speed", "vehicleSpeed"))
-        front_left_tire_pressure, front_left_tire_pressure_unit = _extract_numeric(
-            status_payload,
-            ("flTirePressure", "frontLeftTirePressure", "frontLeftTyrePressure"),
-        )
-        front_right_tire_pressure, front_right_tire_pressure_unit = _extract_numeric(
-            status_payload,
-            ("frTirePressure", "frontRightTirePressure", "frontRightTyrePressure"),
-        )
-        rear_left_tire_pressure, rear_left_tire_pressure_unit = _extract_numeric(
-            status_payload,
-            ("rlTirePressure", "rearLeftTirePressure", "rearLeftTyrePressure"),
-        )
-        rear_right_tire_pressure, rear_right_tire_pressure_unit = _extract_numeric(
-            status_payload,
-            ("rrTirePressure", "rearRightTirePressure", "rearRightTyrePressure"),
-        )
-        spare_tire_pressure, spare_tire_pressure_unit = _extract_numeric(
-            status_payload,
-            ("spareTirePressure", "spareTyrePressure"),
-        )
-        tire_pressure_updated_at = _extract_timestamp(
-            status_payload,
-            ("tirePressureTimestamp", "tyrePressureTimestamp"),
-        )
-        last_vehicle_update = _extract_timestamp(
-            status_payload,
-            (
-                "lastTimestamp",
-                "timestamp",
-                "occurrenceDate",
-                "locationAcquisitionDatetime",
-            ),
-        )
-        door_states = _extract_door_states(status_payload)
-        all_doors_locked = _derive_all_doors_locked(door_states)
-        driver_door_locked = _extract_driver_door_locked(door_states)
-
+        data = _payload(payload)
+        latitude, longitude = _location(data)
+        doors = _door_states(data)
+        trip_a = _trip(data, "Trip A", "tripA")
+        trip_b = _trip(data, "Trip B", "tripB")
+        remaining = _int(data, "remainingChargeTime")
+        if remaining is not None and remaining > 1440:
+            remaining = None
         return cls(
             fetched_at=datetime.now(UTC),
             latitude=latitude,
             longitude=longitude,
-            location_display_name=location_display_name,
-            location_updated_at=location_updated_at,
-            fuel_level=fuel_level,
-            fuel_level_unit=fuel_unit,
-            distance_to_empty=distance_to_empty,
-            distance_to_empty_unit=distance_unit,
-            odometer=odometer,
-            odometer_unit=odometer_unit,
-            trip_a=trip_a,
-            trip_a_unit=trip_a_unit,
-            trip_b=trip_b,
-            trip_b_unit=trip_b_unit,
-            speed=speed,
-            speed_unit=speed_unit,
-            front_left_tire_pressure=front_left_tire_pressure,
-            front_left_tire_pressure_unit=front_left_tire_pressure_unit,
-            front_right_tire_pressure=front_right_tire_pressure,
-            front_right_tire_pressure_unit=front_right_tire_pressure_unit,
-            rear_left_tire_pressure=rear_left_tire_pressure,
-            rear_left_tire_pressure_unit=rear_left_tire_pressure_unit,
-            rear_right_tire_pressure=rear_right_tire_pressure,
-            rear_right_tire_pressure_unit=rear_right_tire_pressure_unit,
-            spare_tire_pressure=spare_tire_pressure,
-            spare_tire_pressure_unit=spare_tire_pressure_unit,
-            tire_pressure_updated_at=tire_pressure_updated_at,
-            last_vehicle_update=last_vehicle_update,
-            caution_count=_extract_int(status_payload, ("cautionOverallCount",)),
-            engine_running=_extract_engine_state(status_payload),
-            all_doors_locked=all_doors_locked,
-            driver_door_locked=driver_door_locked,
-            door_states=door_states,
-            raw=status_payload,
+            location_display_name=_string(data, "displayName", "locationName"),
+            location_updated_at=_timestamp(data, "locationAcquisitionDatetime", "lastTimestamp"),
+            fuel_level=_number(data, "fuelLevel", "fugage")[0],
+            fuel_level_unit=_number(data, "fuelLevel", "fugage")[1],
+            distance_to_empty=_number(data, "distanceToEmpty", "rage")[0],
+            distance_to_empty_unit=_number(data, "distanceToEmpty", "rage")[1],
+            odometer=_number(data, "odometer", "odo")[0],
+            odometer_unit=_number(data, "odometer", "odo")[1],
+            trip_a=trip_a[0], trip_a_unit=trip_a[1],
+            trip_b=trip_b[0], trip_b_unit=trip_b[1],
+            speed=_number(data, "speed")[0], speed_unit=_number(data, "speed")[1],
+            front_left_tire_pressure=_number(data, "flTirePressure")[0],
+            front_left_tire_pressure_unit=_number(data, "flTirePressure")[1],
+            front_right_tire_pressure=_number(data, "frTirePressure")[0],
+            front_right_tire_pressure_unit=_number(data, "frTirePressure")[1],
+            rear_left_tire_pressure=_number(data, "rlTirePressure")[0],
+            rear_left_tire_pressure_unit=_number(data, "rlTirePressure")[1],
+            rear_right_tire_pressure=_number(data, "rrTirePressure")[0],
+            rear_right_tire_pressure_unit=_number(data, "rrTirePressure")[1],
+            spare_tire_pressure=_number(data, "spareTirePressure")[0],
+            spare_tire_pressure_unit=_number(data, "spareTirePressure")[1],
+            tire_pressure_updated_at=_timestamp(data, "tirePressureTimestamp"),
+            last_vehicle_update=_timestamp(data, "lastTimestamp", "occurrenceDate", "acquisitionDatetime"),
+            caution_count=_int(data, "cautionOverallCount"),
+            engine_running=_engine_state(data),
+            battery_level=_number(data, "chargeRemainingAmount")[0],
+            ev_range=_number(data, "evTravelableDistance", "evDistance")[0],
+            ev_range_with_climate=_number(data, "evDistanceAC")[0],
+            ev_range_unit=_string(data, "evDistanceUnit"),
+            remaining_charge_time_minutes=remaining,
+            all_doors_locked=_all_locked(doors),
+            driver_door_locked=(doors.get("driver_side_door") or LexusAUDoorState()).locked,
+            hazards_on=_hazards(data),
+            door_states=doors,
+            raw=data,
         )
 
 
 @dataclass(slots=True)
 class LexusAUSnapshot:
-    """Coordinator payload for Home Assistant."""
-
     vehicle: LexusAUVehicleOverview
     status: LexusAUStatus
+    account: dict[str, Any] | None = field(default=None, repr=False)
+    climate_settings: dict[str, Any] | None = field(default=None, repr=False)
+    ac_reservations: dict[str, Any] | None = field(default=None, repr=False)
+    electric_status: dict[str, Any] | None = field(default=None, repr=False)
+    vehicle_health: dict[str, Any] | None = field(default=None, repr=False)
     refresh_request: dict[str, Any] | None = None
 
 
-def _status_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Return the nested AU status payload when present."""
-    nested_payload = payload.get("payload")
-    if isinstance(nested_payload, dict):
-        return nested_payload
-    return payload
+def _payload(value: dict[str, Any]) -> dict[str, Any]:
+    nested = value.get("payload")
+    return nested if isinstance(nested, dict) else value
 
 
 def _collect_objects(value: Any) -> list[dict[str, Any]]:
-    objects: list[dict[str, Any]] = []
-
+    found: list[dict[str, Any]] = []
     if isinstance(value, dict):
-        objects.append(value)
-        for nested in value.values():
-            objects.extend(_collect_objects(nested))
-        return objects
-
-    if isinstance(value, list):
-        for item in value:
-            objects.extend(_collect_objects(item))
-
-    return objects
+        found.append(value)
+        for item in value.values(): found.extend(_collect_objects(item))
+    elif isinstance(value, list):
+        for item in value: found.extend(_collect_objects(item))
+    return found
 
 
-def _pick_first_string(candidate: dict[str, Any], keys: tuple[str, ...]) -> str | None:
+def _first_string(value: dict[str, Any], *keys: str) -> str | None:
     for key in keys:
-        value = candidate.get(key)
-        if isinstance(value, str) and value:
-            return value
+        candidate = value.get(key)
+        if isinstance(candidate, str) and candidate: return candidate
     return None
 
 
-def _parse_numeric(candidate: Any) -> tuple[float | None, str | None]:
-    if candidate is None:
-        return None, None
+def _string(data: dict[str, Any], *keys: str) -> str | None:
+    for item in _collect_objects(data):
+        value = _first_string(item, *keys)
+        if value: return value
+    return None
 
-    if isinstance(candidate, (int, float)):
-        return float(candidate), None
 
-    if isinstance(candidate, dict):
-        value = candidate.get("value")
-        if isinstance(value, (int, float)):
-            unit = candidate.get("unit") or candidate.get("uom")
-            return float(value), unit
-
+def _parse_number(value: Any) -> tuple[float | None, str | None]:
+    if isinstance(value, bool): return None, None
+    if isinstance(value, (int, float)): return float(value), None
+    if isinstance(value, dict):
+        number = value.get("value")
+        if isinstance(number, (int, float)):
+            return float(number), value.get("unit") or value.get("uom")
     return None, None
 
 
-def _extract_numeric(
-    payload: dict[str, Any], keys: tuple[str, ...]
-) -> tuple[float | None, str | None]:
-    for candidate in _collect_objects(payload):
+def _number(data: dict[str, Any], *keys: str) -> tuple[float | None, str | None]:
+    for item in _collect_objects(data):
         for key in keys:
-            if key not in candidate:
-                continue
-            value, unit = _parse_numeric(candidate[key])
-            if value is not None:
-                return value, unit
-
+            if key in item:
+                result = _parse_number(item[key])
+                if result[0] is not None: return result
     return None, None
 
 
-def _extract_location(payload: dict[str, Any]) -> tuple[float | None, float | None]:
-    for candidate in _collect_objects(payload):
-        latitude = candidate.get("latitude")
-        longitude = candidate.get("longitude")
-        if isinstance(latitude, (int, float)) and isinstance(longitude, (int, float)):
-            return float(latitude), float(longitude)
+def _int(data: dict[str, Any], key: str) -> int | None:
+    value = _number(data, key)[0]
+    return int(value) if value is not None else None
 
+
+def _timestamp(data: dict[str, Any], *keys: str) -> datetime | None:
+    raw = _string(data, *keys)
+    if not raw: return None
+    normalized = raw.replace("Z", "+00:00")
+    if "." in normalized:
+        head, tail = normalized.split(".", 1)
+        zone = "+" + tail.split("+", 1)[1] if "+" in tail else ""
+        digits = tail.split("+", 1)[0][:6]
+        normalized = f"{head}.{digits}{zone}"
+    try: return datetime.fromisoformat(normalized)
+    except ValueError: return None
+
+
+def _location(data: dict[str, Any]) -> tuple[float | None, float | None]:
+    for item in _collect_objects(data):
+        lat, lon = item.get("latitude"), item.get("longitude")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            return float(lat), float(lon)
     return None, None
 
 
-def _extract_location_display_name(payload: dict[str, Any]) -> str | None:
-    for candidate in _collect_objects(payload):
-        display_name = _pick_first_string(
-            candidate,
-            ("displayName", "display_name", "locationName", "location_name"),
-        )
-        if display_name:
-            return display_name
-    return None
+def _trip(data: dict[str, Any], section_name: str, direct_key: str) -> tuple[float | None, str | None]:
+    direct = _number(data, direct_key)
+    for item in _collect_objects(data):
+        if item.get("section") == section_name:
+            values = item.get("values")
+            if isinstance(values, list) and values and isinstance(values[0], dict):
+                text = values[0].get("value")
+                if isinstance(text, str):
+                    parts = text.split(maxsplit=1)
+                    try: return float(parts[0]), parts[1] if len(parts) > 1 else None
+                    except ValueError: pass
+    return direct
 
 
-def _extract_timestamp(
-    payload: dict[str, Any], keys: tuple[str, ...]
-) -> datetime | None:
-    for candidate in _collect_objects(payload):
-        for key in keys:
-            raw_value = candidate.get(key)
-            if not isinstance(raw_value, str):
-                continue
-
-            for normalized in (raw_value, raw_value.replace("Z", "+00:00")):
-                try:
-                    return datetime.fromisoformat(normalized)
-                except ValueError:
-                    continue
-
-    return None
-
-
-def _extract_int(payload: dict[str, Any], keys: tuple[str, ...]) -> int | None:
-    for candidate in _collect_objects(payload):
-        for key in keys:
-            raw_value = candidate.get(key)
-            if isinstance(raw_value, bool):
-                continue
-            if isinstance(raw_value, int):
-                return raw_value
-            if isinstance(raw_value, str):
-                try:
-                    return int(raw_value)
-                except ValueError:
-                    continue
-    return None
-
-
-def _extract_engine_state(payload: dict[str, Any]) -> bool | None:
-    for candidate in _collect_objects(payload):
-        if "running" in candidate and isinstance(candidate["running"], bool):
-            return candidate["running"]
-
-        if "value" in candidate:
-            continue
-
-        status = candidate.get("status")
-        if status in ("1", 1, True):
-            return True
-        if status in ("0", 0, False, "2"):
-            return False
-
-    return None
-
-
-def _extract_trip_distance(
-    payload: dict[str, Any],
-    section_name: str,
-) -> tuple[float | None, str | None]:
-    raw_vehicle_status = payload.get("vehicleStatus")
-    if not isinstance(raw_vehicle_status, list):
-        return None, None
-
-    for category in raw_vehicle_status:
-        if not isinstance(category, dict) or category.get("category") != "Trip Details":
-            continue
-
-        sections = category.get("sections")
-        if not isinstance(sections, list):
-            continue
-
-        for section in sections:
-            if not isinstance(section, dict) or section.get("section") != section_name:
-                continue
-
-            values = section.get("values")
-            if not isinstance(values, list) or not values:
-                return None, None
-
-            first_value = values[0].get("value") if isinstance(values[0], dict) else None
-            if isinstance(first_value, (int, float)):
-                return float(first_value), None
-            if isinstance(first_value, str):
-                return _parse_number_with_optional_unit(first_value)
-
-    return None, None
-
-
-def _parse_number_with_optional_unit(value: str) -> tuple[float | None, str | None]:
-    parts = value.strip().split(maxsplit=1)
-    if not parts:
-        return None, None
-
-    try:
-        number = float(parts[0].replace(",", ""))
-    except ValueError:
-        return None, None
-
-    unit = parts[1] if len(parts) > 1 else None
-    return number, unit
-
-
-_CATEGORY_SECTION_TO_KEY = {
+_DOORS = {
     ("Driver Side", "Door"): "driver_side_door",
     ("Driver Side", "Window"): "driver_side_window",
     ("Passenger Side", "Door"): "passenger_side_door",
@@ -411,84 +268,48 @@ _CATEGORY_SECTION_TO_KEY = {
     ("Driver Side", "Rear Window"): "rear_driver_side_window",
     ("Passenger Side", "Rear Door"): "rear_passenger_side_door",
     ("Passenger Side", "Rear Window"): "rear_passenger_side_window",
-    ("Other", "Hatch"): "hatch",
-    ("Other", "Trunk"): "trunk",
-    ("Other", "Bonnet"): "bonnet",
-    ("Other", "Hood"): "bonnet",
+    ("Other", "Hatch"): "hatch", ("Other", "Bonnet"): "bonnet",
     ("Other", "Moonroof"): "moonroof",
 }
 
 
-def _extract_door_states(payload: dict[str, Any]) -> dict[str, LexusAUDoorState]:
-    door_states: dict[str, LexusAUDoorState] = {}
-    raw_vehicle_status = payload.get("vehicleStatus")
-    if not isinstance(raw_vehicle_status, list):
-        return door_states
-
-    for category in raw_vehicle_status:
-        if not isinstance(category, dict):
-            continue
-
-        category_label = category.get("category")
-        sections = category.get("sections")
-        if not isinstance(category_label, str) or not isinstance(sections, list):
-            continue
-
+def _door_states(data: dict[str, Any]) -> dict[str, LexusAUDoorState]:
+    result: dict[str, LexusAUDoorState] = {}
+    for category in _collect_objects(data):
+        label, sections = category.get("category"), category.get("sections")
+        if not isinstance(label, str) or not isinstance(sections, list): continue
         for section in sections:
-            if not isinstance(section, dict):
-                continue
-
-            section_label = section.get("section")
-            if not isinstance(section_label, str):
-                continue
-
-            mapped_key = _CATEGORY_SECTION_TO_KEY.get((category_label, section_label))
-            if mapped_key is None:
-                continue
-
+            if not isinstance(section, dict): continue
+            key = _DOORS.get((label, section.get("section")))
             values = section.get("values")
-            if not isinstance(values, list) or not values:
-                continue
-
-            closed = None
-            locked = None
-
-            first_value = values[0].get("value") if isinstance(values[0], dict) else None
-            if isinstance(first_value, str):
-                normalized = first_value.lower()
-                if normalized == "closed":
-                    closed = True
-                elif normalized in {"open", "opened"}:
-                    closed = False
-
-            if len(values) > 1 and isinstance(values[1], dict):
-                second_value = values[1].get("value")
-                if isinstance(second_value, str):
-                    normalized = second_value.lower()
-                    if normalized == "locked":
-                        locked = True
-                    elif normalized == "unlocked":
-                        locked = False
-
-            if closed is not None or locked is not None:
-                door_states[mapped_key] = LexusAUDoorState(closed=closed, locked=locked)
-
-    return door_states
+            if not key or not isinstance(values, list): continue
+            texts = [v.get("value", "").lower() for v in values if isinstance(v, dict)]
+            result[key] = LexusAUDoorState(
+                closed=True if "closed" in texts else False if "open" in texts else None,
+                locked=True if "locked" in texts else False if "unlocked" in texts else None,
+            )
+    return result
 
 
-def _derive_all_doors_locked(
-    door_states: dict[str, LexusAUDoorState]
-) -> bool | None:
-    lock_values = [state.locked for state in door_states.values() if state.locked is not None]
-    if not lock_values:
-        return None
-    return all(lock_values)
+def _all_locked(doors: dict[str, LexusAUDoorState]) -> bool | None:
+    values = [value.locked for value in doors.values() if value.locked is not None]
+    return all(values) if values else None
 
 
-def _extract_driver_door_locked(
-    door_states: dict[str, LexusAUDoorState]
-) -> bool | None:
-    driver_state = door_states.get("driver_side_door")
-    if driver_state is None:
-        return None
-    return driver_state.locked
+def _engine_state(data: dict[str, Any]) -> bool | None:
+    for item in _collect_objects(data):
+        if set(item).issuperset({"vin", "status"}):
+            value = item.get("status")
+            if value in ("1", 1, True): return True
+            if value in ("0", "2", 0, False): return False
+    return None
+
+
+def _hazards(data: dict[str, Any]) -> bool | None:
+    for item in _collect_objects(data):
+        if item.get("section") == "Hazards":
+            values = item.get("values")
+            if isinstance(values, list) and values and isinstance(values[0], dict):
+                value = str(values[0].get("value", "")).lower()
+                return True if value == "on" else False if value == "off" else None
+    return None

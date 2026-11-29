@@ -4,94 +4,21 @@
     "step": {
       "user": {
         "title": "Connect Lexus account",
-        "description": "Enter the Lexus Connected AU account and VIN to use for remote vehicle control.",
-        "data": {
-          "email": "Email",
-          "password": "Password",
-          "vin": "VIN",
-          "lexus_api_key": "API key",
-          "lexus_x_api_key": "X-API key"
-        }
+        "description": "Enter the Lexus Connected AU account, VIN and X-API key.",
+        "data": {"email": "Email", "password": "Password", "vin": "VIN", "lexus_x_api_key": "X-API key"}
       },
-      "otp": {
-        "title": "Verify Lexus account",
-        "description": "Enter the one-time password sent by Lexus to complete authentication.",
-        "data": {
-          "otp": "One-time password"
-        }
-      }
+      "otp": {"title": "Verify Lexus account", "description": "Enter the one-time password sent by Lexus to complete authentication.", "data": {"otp": "One-time password"}}
     },
-    "error": {
-      "invalid_auth": "Authentication failed.",
-      "invalid_otp": "The one-time password was rejected. Check the code and try again.",
-      "cannot_connect": "Unable to connect to Lexus Connected AU.",
-      "unknown": "Unexpected error."
-    },
-    "abort": {
-      "reauth_successful": "Re-authentication successful.",
-      "otp_session_expired": "The authentication session expired. Start again."
-    }
+    "error": {"invalid_auth": "Authentication failed.", "invalid_otp": "The one-time password was rejected. Check the code and try again.", "cannot_connect": "Unable to connect to Lexus Connected AU.", "unknown": "Unexpected error."},
+    "abort": {"reauth_successful": "Re-authentication successful.", "otp_session_expired": "The authentication session expired. Start again."}
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Lexus Connected AU options",
-        "data": {
-          "refresh_interval_seconds": "Refresh interval (seconds)",
-          "lexus_api_key": "API key override",
-          "lexus_x_api_key": "X-API key override"
-        }
-      }
-    }
-  },
+  "options": {"step": {"init": {"title": "Lexus Connected AU options", "data": {"refresh_interval_seconds": "Refresh interval (seconds)", "lexus_x_api_key": "X-API key override"}}}},
   "entity": {
-    "button": {
-      "refresh_vehicle": {"name": "Refresh vehicle"},
-      "lock_doors": {"name": "Lock doors"},
-      "unlock_doors": {"name": "Unlock doors"},
-      "flash_hazards": {"name": "Flash hazards"},
-      "engine_start": {"name": "Engine start"},
-      "engine_stop": {"name": "Engine stop"},
-      "lock_boot_trial": {"name": "Lock boot (trial)"},
-      "unlock_boot_trial": {"name": "Unlock boot (trial)"},
-      "flash_headlights_trial": {"name": "Headlights (trial)"},
-      "sound_horn_trial": {"name": "Horn (trial)"},
-      "buzzer_warning_trial": {"name": "Buzzer (trial)"}
-    },
-    "binary_sensor": {
-      "driver_side_door": {"name": "Driver side door"},
-      "passenger_side_door": {"name": "Passenger side door"},
-      "rear_driver_side_door": {"name": "Rear driver side door"},
-      "rear_passenger_side_door": {"name": "Rear passenger side door"},
-      "driver_side_window": {"name": "Driver side window"},
-      "passenger_side_window": {"name": "Passenger side window"},
-      "rear_driver_side_window": {"name": "Rear driver side window"},
-      "rear_passenger_side_window": {"name": "Rear passenger side window"},
-      "boot": {"name": "Boot"},
-      "bonnet": {"name": "Bonnet"},
-      "moonroof": {"name": "Moonroof"},
-      "engine_running": {"name": "Engine running"}
-    },
+    "button": {"refresh_vehicle": {"name": "Refresh vehicle"}, "lock_doors": {"name": "Lock doors"}, "unlock_doors": {"name": "Unlock doors"}, "flash_hazards": {"name": "Flash hazards"}, "engine_start": {"name": "Engine start"}, "engine_stop": {"name": "Engine stop"}, "lock_boot_trial": {"name": "Lock boot (trial)"}, "unlock_boot_trial": {"name": "Unlock boot (trial)"}, "flash_headlights_trial": {"name": "Headlights (trial)"}, "sound_horn_trial": {"name": "Horn (trial)"}, "buzzer_warning_trial": {"name": "Buzzer (trial)"}},
+    "binary_sensor": {"driver_side_door": {"name": "Driver side door"}, "passenger_side_door": {"name": "Passenger side door"}, "rear_driver_side_door": {"name": "Rear driver side door"}, "rear_passenger_side_door": {"name": "Rear passenger side door"}, "driver_side_window": {"name": "Driver side window"}, "passenger_side_window": {"name": "Passenger side window"}, "rear_driver_side_window": {"name": "Rear driver side window"}, "rear_passenger_side_window": {"name": "Rear passenger side window"}, "boot": {"name": "Boot"}, "bonnet": {"name": "Bonnet"}, "moonroof": {"name": "Moonroof"}, "engine_running": {"name": "Engine running"}},
     "device_tracker": {"vehicle_location": {"name": "Vehicle location"}},
     "lock": {"vehicle_lock": {"name": "Vehicle lock"}},
     "switch": {"vehicle_engine": {"name": "Vehicle engine"}},
-    "sensor": {
-      "last_vehicle_update": {"name": "Last vehicle update"},
-      "last_location_update": {"name": "Last location update"},
-      "location_name": {"name": "Location name"},
-      "fuel_level": {"name": "Fuel level"},
-      "distance_to_empty": {"name": "Distance to empty"},
-      "odometer": {"name": "Odometer"},
-      "trip_a": {"name": "Trip A"},
-      "trip_b": {"name": "Trip B"},
-      "vehicle_speed": {"name": "Vehicle speed"},
-      "caution_count": {"name": "Caution count"},
-      "front_left_tire_pressure": {"name": "Front left tyre pressure"},
-      "front_right_tire_pressure": {"name": "Front right tyre pressure"},
-      "rear_left_tire_pressure": {"name": "Rear left tyre pressure"},
-      "rear_right_tire_pressure": {"name": "Rear right tyre pressure"},
-      "spare_tire_pressure": {"name": "Spare tyre pressure"},
-      "last_tire_pressure_update": {"name": "Last tyre pressure update"}
-    }
+    "sensor": {"last_vehicle_update": {"name": "Last vehicle update"}, "last_location_update": {"name": "Last location update"}, "location_name": {"name": "Location name"}, "fuel_level": {"name": "Fuel level"}, "distance_to_empty": {"name": "Distance to empty"}, "odometer": {"name": "Odometer"}, "trip_a": {"name": "Trip A"}, "trip_b": {"name": "Trip B"}, "vehicle_speed": {"name": "Vehicle speed"}, "caution_count": {"name": "Caution count"}, "front_left_tire_pressure": {"name": "Front left tyre pressure"}, "front_right_tire_pressure": {"name": "Front right tyre pressure"}, "rear_left_tire_pressure": {"name": "Rear left tyre pressure"}, "rear_right_tire_pressure": {"name": "Rear right tyre pressure"}, "spare_tire_pressure": {"name": "Spare tyre pressure"}, "last_tire_pressure_update": {"name": "Last tyre pressure update"}}
   }
 }
