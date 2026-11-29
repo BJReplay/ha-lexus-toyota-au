@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -24,8 +25,6 @@ from .exceptions import (
     LexusAUProtocolError,
 )
 from .models import LexusAUToken
-
-from datetime import UTC, datetime, timedelta
 
 LOGGER = logging.getLogger(__name__)
 _MAX_AUTH_ROUNDS = 15
