@@ -151,9 +151,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lexus AU status sensors."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        LexusAUSensor(coordinator, description) for description in SENSORS
-    )
+    async_add_entities(LexusAUSensor(coordinator, description) for description in SENSORS)
 
 
 class LexusAUSensor(LexusAUEntity, SensorEntity):

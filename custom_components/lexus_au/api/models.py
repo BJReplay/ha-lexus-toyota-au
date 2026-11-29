@@ -41,15 +41,13 @@ class LexusAUVehicleOverview:
 
     @property
     def selection_label(self) -> str:
-        details = " ".join(
-            part for part in (self.model_year, self.model_name) if part
-        )
+        details = " ".join(part for part in (self.model_year, self.model_name) if part)
         if self.nickname and details:
             return f"{self.nickname} - {details}"
         return self.nickname or details or f"Lexus {self.vin[-6:]}"
 
     @classmethod
-    def from_vehicle_payload(cls, candidate: dict[str, Any]) -> "LexusAUVehicleOverview | None":
+    def from_vehicle_payload(cls, candidate: dict[str, Any]) -> LexusAUVehicleOverview | None:
         vin = _first_string(candidate, "vin", "VIN")
         if not vin:
             return None
@@ -65,7 +63,7 @@ class LexusAUVehicleOverview:
         )
 
     @classmethod
-    def list_from_guid_payload(cls, response: dict[str, Any]) -> list["LexusAUVehicleOverview"]:
+    def list_from_guid_payload(cls, response: dict[str, Any]) -> list[LexusAUVehicleOverview]:
         """Parse the top-level vehicle list returned by `/oneapi/v2/vehicle/guid`."""
         payload = response.get("payload")
         if not isinstance(payload, list):
@@ -80,9 +78,7 @@ class LexusAUVehicleOverview:
         return vehicles
 
     @classmethod
-    def from_guid_payload(
-        cls, response: dict[str, Any], expected_vin: str
-    ) -> "LexusAUVehicleOverview":
+    def from_guid_payload(cls, response: dict[str, Any], expected_vin: str) -> LexusAUVehicleOverview:
         for vehicle in cls.list_from_guid_payload(response):
             if vehicle.vin == expected_vin.upper():
                 return vehicle
@@ -140,7 +136,7 @@ class LexusAUStatus:
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
-    def from_payload(cls, payload: dict[str, Any]) -> "LexusAUStatus":
+    def from_payload(cls, payload: dict[str, Any]) -> LexusAUStatus:
         data = _payload(payload)
         latitude, longitude = _location(data)
         doors = _door_states(data)
@@ -290,9 +286,7 @@ def _location(data: dict[str, Any]) -> tuple[float | None, float | None]:
     return None, None
 
 
-def _trip(
-    data: dict[str, Any], section_name: str, direct_key: str
-) -> tuple[float | None, str | None]:
+def _trip(data: dict[str, Any], section_name: str, direct_key: str) -> tuple[float | None, str | None]:
     direct = _number(data, direct_key)
     for item in _collect_objects(data):
         if item.get("section") == section_name:
@@ -336,11 +330,7 @@ def _door_states(data: dict[str, Any]) -> dict[str, LexusAUDoorState]:
             values = section.get("values")
             if not key or not isinstance(values, list):
                 continue
-            texts = [
-                value.get("value", "").lower()
-                for value in values
-                if isinstance(value, dict)
-            ]
+            texts = [value.get("value", "").lower() for value in values if isinstance(value, dict)]
             result[key] = LexusAUDoorState(
                 closed=True if "closed" in texts else False if "open" in texts else None,
                 locked=True if "locked" in texts else False if "unlocked" in texts else None,

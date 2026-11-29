@@ -1,22 +1,46 @@
 """Helpers for redacting sensitive Lexus data from logs."""
 
 from __future__ import annotations
+
 from collections.abc import Mapping
 from typing import Any
 
 SENSITIVE_KEYS = {
-    "access_token", "authorization", "id_token", "password", "refresh_token",
-    "vin", "x_api_key", "guid", "x_guid", "forgerockid", "tmcaguid",
-    "remoteuserguid", "subscriberguid", "deviceid", "device_id", "imei",
-    "oldimei", "euiccid", "vehicleunitterminalnumber", "contractid",
-    "subscriptionid", "registrationnumber", "emailaddress", "phonenumber",
-    "address", "latitude", "longitude",
+    "access_token",
+    "authorization",
+    "id_token",
+    "password",
+    "refresh_token",
+    "vin",
+    "x_api_key",
+    "guid",
+    "x_guid",
+    "forgerockid",
+    "tmcaguid",
+    "remoteuserguid",
+    "subscriberguid",
+    "deviceid",
+    "device_id",
+    "imei",
+    "oldimei",
+    "euiccid",
+    "vehicleunitterminalnumber",
+    "contractid",
+    "subscriptionid",
+    "registrationnumber",
+    "emailaddress",
+    "phonenumber",
+    "address",
+    "latitude",
+    "longitude",
 }
 
 
 def redact_value(value: str | None, keep: int = 4) -> str:
-    if not value: return ""
-    if len(value) <= keep * 2: return "*" * len(value)
+    if not value:
+        return ""
+    if len(value) <= keep * 2:
+        return "*" * len(value)
     return f"{value[:keep]}...{value[-keep:]}"
 
 

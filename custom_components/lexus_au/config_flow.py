@@ -207,7 +207,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
-    ) -> "LexusAUOptionsFlow":
+    ) -> LexusAUOptionsFlow:
         return LexusAUOptionsFlow(config_entry)
 
 

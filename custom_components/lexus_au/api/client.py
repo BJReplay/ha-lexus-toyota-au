@@ -16,9 +16,9 @@ from uuid import uuid4
 import httpx
 
 from .const import (
+    AC_RESERVATION_PATH,
     ACCESS_TOKEN_PATH,
     ACCOUNT_PATH,
-    AC_RESERVATION_PATH,
     API_BASE_URL,
     APP_VERSION,
     AUTH_BASE_URL,
@@ -88,9 +88,7 @@ class LexusAUClient:
         self._vin = vin.upper() if vin else None
         self._device_id = device_id
         self._timeout = timeout
-        self._http = httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout), follow_redirects=False
-        )
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
 
@@ -208,9 +206,7 @@ class LexusAUClient:
         return await self.async_send_remote_command(COMMAND_HAZARD_OFF, value=COMMAND_VALUE_OFF)
 
     async def async_flash_hazards(self) -> dict[str, Any]:
-        return await self._async_momentary_command_sequence(
-            COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _TRIAL_HAZARD_FLASH_DURATION_SECONDS
-        )
+        return await self._async_momentary_command_sequence(COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _TRIAL_HAZARD_FLASH_DURATION_SECONDS)
 
     async def async_flash_headlights_trial(self) -> dict[str, Any]:
         return await self._async_momentary_command_sequence(
@@ -223,23 +219,17 @@ class LexusAUClient:
     async def async_buzzer_warning_trial(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_BUZZER_WARNING)
 
-    async def _async_momentary_command_sequence(
-        self, on_command: str, off_command: str, duration: float
-    ) -> dict[str, Any]:
+    async def _async_momentary_command_sequence(self, on_command: str, off_command: str, duration: float) -> dict[str, Any]:
         on_response = await self.async_send_remote_command(on_command)
         await asyncio.sleep(duration)
         off_response = await self.async_send_remote_command(off_command)
         return {"on": on_response, "off": off_response}
 
-    async def async_send_remote_command(
-        self, command: str, *, value: int | None = None
-    ) -> dict[str, Any]:
+    async def async_send_remote_command(self, command: str, *, value: int | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"command": command}
         if value is not None:
             body["value"] = value
-        return await self._async_api_request(
-            "POST", REMOTE_COMMAND_PATH, profile="route", json_body=body
-        )
+        return await self._async_api_request("POST", REMOTE_COMMAND_PATH, profile="route", json_body=body)
 
     async def async_login(self, *, force: bool = False) -> None:
         if not force and self._token and not self._token.should_refresh:
@@ -270,9 +260,7 @@ class LexusAUClient:
             content=body,
         )
         if response.status_code != httpx.codes.OK:
-            raise LexusAUAuthError(
-                f"Refresh-token exchange failed with HTTP {response.status_code}"
-            )
+            raise LexusAUAuthError(f"Refresh-token exchange failed with HTTP {response.status_code}")
         data = response.json()
         access_token = data.get("access_token")
         id_token = data.get("id_token", self._token.id_token if self._token else "")
@@ -283,8 +271,7 @@ class LexusAUClient:
             id_token=id_token,
             refresh_token=data.get("refresh_token", refresh_token),
             subject=_decode_jwt_claim(access_token, "sub"),
-            expires_at=datetime.now(UTC)
-            + timedelta(seconds=int(data.get("expires_in", 3600))),
+            expires_at=datetime.now(UTC) + timedelta(seconds=int(data.get("expires_in", 3600))),
         )
 
     async def _async_password_check(self, access_token: str) -> None:
@@ -300,9 +287,7 @@ class LexusAUClient:
             content=b"",
         )
         if response.status_code != httpx.codes.OK:
-            raise LexusAUAuthError(
-                f"Password service check failed with HTTP {response.status_code}"
-            )
+            raise LexusAUAuthError(f"Password service check failed with HTTP {response.status_code}")
 
     async def _async_api_request(
         self,
@@ -330,17 +315,13 @@ class LexusAUClient:
                 retry_on_auth_failure=False,
             )
         if response.status_code >= 400:
-            raise LexusAURequestError(
-                f"AU API request failed: {method} {path} -> {response.status_code}"
-            )
+            raise LexusAURequestError(f"AU API request failed: {method} {path} -> {response.status_code}")
         if not response.content:
             return {}
         payload = response.json()
         if not isinstance(payload, dict):
             raise LexusAUProtocolError(f"Expected an object response from {path}")
-        LOGGER.debug(
-            "AU API %s %s response: %s", method, path, redact_mapping(payload)
-        )
+        LOGGER.debug("AU API %s %s response: %s", method, path, redact_mapping(payload))
         return payload
 
     def _api_headers(self, profile: HeaderProfile) -> dict[str, str]:
@@ -453,9 +434,7 @@ def _payload_section(payload: dict[str, Any]) -> dict[str, Any]:
     return nested if isinstance(nested, dict) else payload
 
 
-def _merge_payload_sections(
-    primary: dict[str, Any], secondary: dict[str, Any]
-) -> dict[str, Any]:
+def _merge_payload_sections(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
     merged = dict(primary)
     merged_payload = dict(_payload_section(primary))
     secondary_payload = _payload_section(secondary)

@@ -113,14 +113,8 @@ async def async_setup_entry(
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         [
-            *(
-                LexusAUBinarySensor(coordinator, description)
-                for description in BINARY_SENSORS
-            ),
-            *(
-                LexusAUEngineRunningBinarySensor(coordinator, description)
-                for description in ENGINE_BINARY_SENSORS
-            ),
+            *(LexusAUBinarySensor(coordinator, description) for description in BINARY_SENSORS),
+            *(LexusAUEngineRunningBinarySensor(coordinator, description) for description in ENGINE_BINARY_SENSORS),
         ]
     )
 

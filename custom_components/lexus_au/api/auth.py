@@ -13,6 +13,8 @@ import httpx
 
 from .client import (
     LexusAUClient as BaseLexusAUClient,
+)
+from .client import (
     _decode_jwt_claim,
     _expect_json_response,
     _generate_pkce_code_challenge,
@@ -22,9 +24,9 @@ from .const import (
     ACCESS_TOKEN_PATH,
     AUTH_API_VERSION,
     AUTH_BASE_URL,
+    AUTH_USER_AGENT,
     AUTHENTICATE_PATH,
     AUTHORIZE_PATH,
-    AUTH_USER_AGENT,
     CLIENT_ID,
     FORGEROCK_VERSION,
     LOCALE,
@@ -115,19 +117,13 @@ class LexusAUClient(BaseLexusAUClient):
                 content=b"" if not payload else None,
             )
             if response.status_code != httpx.codes.OK:
-                raise LexusAUAuthError(
-                    f"ForgeRock authentication failed with HTTP {response.status_code}"
-                )
+                raise LexusAUAuthError(f"ForgeRock authentication failed with HTTP {response.status_code}")
             try:
                 result = response.json()
             except ValueError as err:
-                raise LexusAUProtocolError(
-                    "ForgeRock authentication did not return JSON"
-                ) from err
+                raise LexusAUProtocolError("ForgeRock authentication did not return JSON") from err
             if not isinstance(result, dict):
-                raise LexusAUProtocolError(
-                    "ForgeRock authentication returned a non-object response"
-                )
+                raise LexusAUProtocolError("ForgeRock authentication returned a non-object response")
 
             token_id = result.get("tokenId")
             if isinstance(token_id, str) and token_id:
@@ -135,9 +131,7 @@ class LexusAUClient(BaseLexusAUClient):
 
             callbacks = result.get("callbacks")
             if not isinstance(callbacks, list):
-                raise LexusAUProtocolError(
-                    "ForgeRock authentication returned neither tokenId nor callbacks"
-                )
+                raise LexusAUProtocolError("ForgeRock authentication returned neither tokenId nor callbacks")
 
             if self._requires_otp(callbacks) and self._pending_otp is None:
                 self._auth_state = ForgeRockAuthState(deepcopy(result))
@@ -150,9 +144,7 @@ class LexusAUClient(BaseLexusAUClient):
             )
             payload = result
 
-        raise LexusAUAuthError(
-            f"ForgeRock authentication did not complete after {_MAX_AUTH_ROUNDS} rounds"
-        )
+        raise LexusAUAuthError(f"ForgeRock authentication did not complete after {_MAX_AUTH_ROUNDS} rounds")
 
     async def _async_auth_step_4(self, token_id: str, code_challenge: str) -> str:
         """Submit the captured OAuth authorisation decision and return its code."""
@@ -179,9 +171,7 @@ class LexusAUClient(BaseLexusAUClient):
             content=body,
         )
         if response.status_code not in {httpx.codes.FOUND, httpx.codes.SEE_OTHER}:
-            raise LexusAUAuthError(
-                f"Authorization step failed with HTTP {response.status_code}"
-            )
+            raise LexusAUAuthError(f"Authorization step failed with HTTP {response.status_code}")
 
         location = response.headers.get("location")
         if not location:
@@ -191,9 +181,7 @@ class LexusAUClient(BaseLexusAUClient):
             raise LexusAUProtocolError("Authorization redirect did not include code")
         return code
 
-    async def _async_auth_step_5(
-        self, code: str, code_verifier: str
-    ) -> dict[str, Any]:
+    async def _async_auth_step_5(self, code: str, code_verifier: str) -> dict[str, Any]:
         """Exchange the captured authorisation code and PKCE verifier for tokens."""
         body = urlencode(
             {
@@ -293,9 +281,7 @@ class LexusAUClient(BaseLexusAUClient):
     @staticmethod
     def _requires_otp(callbacks: list[Any]) -> bool:
         return any(
-            isinstance(callback, dict)
-            and callback.get("type") == "PasswordCallback"
-            and _callback_prompt(callback) == "One Time Password"
+            isinstance(callback, dict) and callback.get("type") == "PasswordCallback" and _callback_prompt(callback) == "One Time Password"
             for callback in callbacks
         )
 
@@ -325,18 +311,12 @@ def _callback_prompt(callback: dict[str, Any]) -> str:
 def _set_callback_input(callback: dict[str, Any], value: Any) -> None:
     inputs = callback.get("input")
     if not isinstance(inputs, list) or not inputs or not isinstance(inputs[0], dict):
-        raise LexusAUProtocolError(
-            f"{callback.get('type', 'unknown')} did not provide an input field"
-        )
+        raise LexusAUProtocolError(f"{callback.get('type', 'unknown')} did not provide an input field")
     inputs[0]["value"] = value
 
 
-def _reject_required_unknown(
-    callback: dict[str, Any], callback_type: Any, prompt: str
-) -> None:
+def _reject_required_unknown(callback: dict[str, Any], callback_type: Any, prompt: str) -> None:
     inputs = callback.get("input")
     if isinstance(inputs, list) and inputs:
         safe_type = callback_type if isinstance(callback_type, str) else "unknown"
-        raise LexusAUProtocolError(
-            f"Unsupported ForgeRock callback requiring input: {safe_type} ({prompt})"
-        )
+        raise LexusAUProtocolError(f"Unsupported ForgeRock callback requiring input: {safe_type} ({prompt})")

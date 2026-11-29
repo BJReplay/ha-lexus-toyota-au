@@ -1,6 +1,7 @@
 """Lexus Australia API client primitives."""
 
-from .auth import ForgeRockAuthState, LexusAUClient as _AuthenticatedLexusAUClient
+from .auth import ForgeRockAuthState
+from .auth import LexusAUClient as _AuthenticatedLexusAUClient
 from .exceptions import (
     LexusAUAuthError,
     LexusAUError,
