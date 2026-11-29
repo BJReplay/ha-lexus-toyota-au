@@ -1,11 +1,13 @@
 """Home Assistant setup for Lexus Connected AU."""
 
 from __future__ import annotations
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
+
 from .api import LexusAUClient
-from .const import CONF_DEVICE_ID, CONF_LEXUS_X_API_KEY, CONF_VIN, DOMAIN, PLATFORMS
+from .const import CONF_DEVICE_ID, CONF_VIN, DOMAIN, PLATFORMS
 from .coordinator import LexusAUCoordinator
 
 LexusAUConfigEntry = ConfigEntry
@@ -17,7 +19,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
         password=entry.data[CONF_PASSWORD],
         vin=entry.data[CONF_VIN],
         device_id=entry.data[CONF_DEVICE_ID],
-        x_api_key=entry.options.get(CONF_LEXUS_X_API_KEY, entry.data[CONF_LEXUS_X_API_KEY]),
     )
     coordinator = LexusAUCoordinator(hass, entry, client)
     try:
@@ -35,5 +36,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> 
     coordinator: LexusAUCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
     await coordinator.async_shutdown()
     await coordinator.client.async_close()
-    if not hass.data[DOMAIN]: hass.data.pop(DOMAIN)
+    if not hass.data[DOMAIN]:
+        hass.data.pop(DOMAIN)
     return unload_ok

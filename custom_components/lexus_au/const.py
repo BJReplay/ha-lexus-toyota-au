@@ -1,15 +1,22 @@
 """Constants for the Lexus Connected AU integration."""
 
 from __future__ import annotations
+
 from homeassistant.const import Platform
 
 DOMAIN = "lexus_au"
 NAME = "Lexus Connected AU"
 MANUFACTURER = "Lexus"
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.DEVICE_TRACKER, Platform.LOCK, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.DEVICE_TRACKER,
+    Platform.LOCK,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 CONF_DEVICE_ID = "device_id"
-CONF_LEXUS_X_API_KEY = "lexus_x_api_key"
 CONF_REFRESH_INTERVAL_SECONDS = "refresh_interval_seconds"
 CONF_VIN = "vin"
 DEFAULT_REFRESH_INTERVAL_SECONDS = 300

@@ -39,22 +39,54 @@ class LexusAUVehicleOverview:
     def display_name(self) -> str:
         return self.nickname or self.model_name or self.vin
 
+    @property
+    def selection_label(self) -> str:
+        details = " ".join(
+            part for part in (self.model_year, self.model_name) if part
+        )
+        if self.nickname and details:
+            return f"{self.nickname} - {details}"
+        return self.nickname or details or f"Lexus {self.vin[-6:]}"
+
     @classmethod
-    def from_guid_payload(cls, payload: dict[str, Any], expected_vin: str) -> "LexusAUVehicleOverview":
-        for candidate in _collect_objects(payload):
-            vin = _first_string(candidate, "vin", "VIN")
-            if vin and vin.upper() == expected_vin.upper():
-                return cls(
-                    vin=vin,
-                    nickname=_first_string(candidate, "nickName", "nickname"),
-                    model_name=_first_string(candidate, "modelName", "modelDescription"),
-                    model_year=_first_string(candidate, "modelYear"),
-                    generation=_first_string(candidate, "generation"),
-                    region=_first_string(candidate, "region"),
-                    ev_vehicle=bool(candidate.get("evVehicle")),
-                    raw=candidate,
-                )
-        return cls(vin=expected_vin, raw=payload)
+    def from_vehicle_payload(cls, candidate: dict[str, Any]) -> "LexusAUVehicleOverview | None":
+        vin = _first_string(candidate, "vin", "VIN")
+        if not vin:
+            return None
+        return cls(
+            vin=vin.upper(),
+            nickname=_first_string(candidate, "nickName", "nickname"),
+            model_name=_first_string(candidate, "modelName", "modelDescription"),
+            model_year=_first_string(candidate, "modelYear"),
+            generation=_first_string(candidate, "generation"),
+            region=_first_string(candidate, "region"),
+            ev_vehicle=bool(candidate.get("evVehicle")),
+            raw=candidate,
+        )
+
+    @classmethod
+    def list_from_guid_payload(cls, response: dict[str, Any]) -> list["LexusAUVehicleOverview"]:
+        """Parse the top-level vehicle list returned by `/oneapi/v2/vehicle/guid`."""
+        payload = response.get("payload")
+        if not isinstance(payload, list):
+            return []
+        vehicles: list[LexusAUVehicleOverview] = []
+        for candidate in payload:
+            if not isinstance(candidate, dict):
+                continue
+            vehicle = cls.from_vehicle_payload(candidate)
+            if vehicle is not None:
+                vehicles.append(vehicle)
+        return vehicles
+
+    @classmethod
+    def from_guid_payload(
+        cls, response: dict[str, Any], expected_vin: str
+    ) -> "LexusAUVehicleOverview":
+        for vehicle in cls.list_from_guid_payload(response):
+            if vehicle.vin == expected_vin.upper():
+                return vehicle
+        return cls(vin=expected_vin.upper(), raw=response)
 
 
 @dataclass(slots=True)
@@ -129,9 +161,12 @@ class LexusAUStatus:
             distance_to_empty_unit=_number(data, "distanceToEmpty", "rage")[1],
             odometer=_number(data, "odometer", "odo")[0],
             odometer_unit=_number(data, "odometer", "odo")[1],
-            trip_a=trip_a[0], trip_a_unit=trip_a[1],
-            trip_b=trip_b[0], trip_b_unit=trip_b[1],
-            speed=_number(data, "speed")[0], speed_unit=_number(data, "speed")[1],
+            trip_a=trip_a[0],
+            trip_a_unit=trip_a[1],
+            trip_b=trip_b[0],
+            trip_b_unit=trip_b[1],
+            speed=_number(data, "speed")[0],
+            speed_unit=_number(data, "speed")[1],
             front_left_tire_pressure=_number(data, "flTirePressure")[0],
             front_left_tire_pressure_unit=_number(data, "flTirePressure")[1],
             front_right_tire_pressure=_number(data, "frTirePressure")[0],
@@ -180,29 +215,35 @@ def _collect_objects(value: Any) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     if isinstance(value, dict):
         found.append(value)
-        for item in value.values(): found.extend(_collect_objects(item))
+        for item in value.values():
+            found.extend(_collect_objects(item))
     elif isinstance(value, list):
-        for item in value: found.extend(_collect_objects(item))
+        for item in value:
+            found.extend(_collect_objects(item))
     return found
 
 
 def _first_string(value: dict[str, Any], *keys: str) -> str | None:
     for key in keys:
         candidate = value.get(key)
-        if isinstance(candidate, str) and candidate: return candidate
+        if isinstance(candidate, str) and candidate:
+            return candidate
     return None
 
 
 def _string(data: dict[str, Any], *keys: str) -> str | None:
     for item in _collect_objects(data):
         value = _first_string(item, *keys)
-        if value: return value
+        if value:
+            return value
     return None
 
 
 def _parse_number(value: Any) -> tuple[float | None, str | None]:
-    if isinstance(value, bool): return None, None
-    if isinstance(value, (int, float)): return float(value), None
+    if isinstance(value, bool):
+        return None, None
+    if isinstance(value, (int, float)):
+        return float(value), None
     if isinstance(value, dict):
         number = value.get("value")
         if isinstance(number, (int, float)):
@@ -215,7 +256,8 @@ def _number(data: dict[str, Any], *keys: str) -> tuple[float | None, str | None]
         for key in keys:
             if key in item:
                 result = _parse_number(item[key])
-                if result[0] is not None: return result
+                if result[0] is not None:
+                    return result
     return None, None
 
 
@@ -226,15 +268,18 @@ def _int(data: dict[str, Any], key: str) -> int | None:
 
 def _timestamp(data: dict[str, Any], *keys: str) -> datetime | None:
     raw = _string(data, *keys)
-    if not raw: return None
-    normalized = raw.replace("Z", "+00:00")
-    if "." in normalized:
-        head, tail = normalized.split(".", 1)
+    if not raw:
+        return None
+    normalised = raw.replace("Z", "+00:00")
+    if "." in normalised:
+        head, tail = normalised.split(".", 1)
         zone = "+" + tail.split("+", 1)[1] if "+" in tail else ""
         digits = tail.split("+", 1)[0][:6]
-        normalized = f"{head}.{digits}{zone}"
-    try: return datetime.fromisoformat(normalized)
-    except ValueError: return None
+        normalised = f"{head}.{digits}{zone}"
+    try:
+        return datetime.fromisoformat(normalised)
+    except ValueError:
+        return None
 
 
 def _location(data: dict[str, Any]) -> tuple[float | None, float | None]:
@@ -245,7 +290,9 @@ def _location(data: dict[str, Any]) -> tuple[float | None, float | None]:
     return None, None
 
 
-def _trip(data: dict[str, Any], section_name: str, direct_key: str) -> tuple[float | None, str | None]:
+def _trip(
+    data: dict[str, Any], section_name: str, direct_key: str
+) -> tuple[float | None, str | None]:
     direct = _number(data, direct_key)
     for item in _collect_objects(data):
         if item.get("section") == section_name:
@@ -254,8 +301,10 @@ def _trip(data: dict[str, Any], section_name: str, direct_key: str) -> tuple[flo
                 text = values[0].get("value")
                 if isinstance(text, str):
                     parts = text.split(maxsplit=1)
-                    try: return float(parts[0]), parts[1] if len(parts) > 1 else None
-                    except ValueError: pass
+                    try:
+                        return float(parts[0]), parts[1] if len(parts) > 1 else None
+                    except ValueError:
+                        pass
     return direct
 
 
@@ -268,7 +317,8 @@ _DOORS = {
     ("Driver Side", "Rear Window"): "rear_driver_side_window",
     ("Passenger Side", "Rear Door"): "rear_passenger_side_door",
     ("Passenger Side", "Rear Window"): "rear_passenger_side_window",
-    ("Other", "Hatch"): "hatch", ("Other", "Bonnet"): "bonnet",
+    ("Other", "Hatch"): "hatch",
+    ("Other", "Bonnet"): "bonnet",
     ("Other", "Moonroof"): "moonroof",
 }
 
@@ -277,13 +327,20 @@ def _door_states(data: dict[str, Any]) -> dict[str, LexusAUDoorState]:
     result: dict[str, LexusAUDoorState] = {}
     for category in _collect_objects(data):
         label, sections = category.get("category"), category.get("sections")
-        if not isinstance(label, str) or not isinstance(sections, list): continue
+        if not isinstance(label, str) or not isinstance(sections, list):
+            continue
         for section in sections:
-            if not isinstance(section, dict): continue
+            if not isinstance(section, dict):
+                continue
             key = _DOORS.get((label, section.get("section")))
             values = section.get("values")
-            if not key or not isinstance(values, list): continue
-            texts = [v.get("value", "").lower() for v in values if isinstance(v, dict)]
+            if not key or not isinstance(values, list):
+                continue
+            texts = [
+                value.get("value", "").lower()
+                for value in values
+                if isinstance(value, dict)
+            ]
             result[key] = LexusAUDoorState(
                 closed=True if "closed" in texts else False if "open" in texts else None,
                 locked=True if "locked" in texts else False if "unlocked" in texts else None,
@@ -300,8 +357,10 @@ def _engine_state(data: dict[str, Any]) -> bool | None:
     for item in _collect_objects(data):
         if set(item).issuperset({"vin", "status"}):
             value = item.get("status")
-            if value in ("1", 1, True): return True
-            if value in ("0", "2", 0, False): return False
+            if value in ("1", 1, True):
+                return True
+            if value in ("0", "2", 0, False):
+                return False
     return None
 
 
