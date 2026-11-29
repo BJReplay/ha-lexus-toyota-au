@@ -1,8 +1,8 @@
 """Protocol constants captured from the Lexus Australia Android app."""
 
-AUTH_BASE_URL = "https://<scrubbed-url-domain>"
-OPENIDM_BASE_URL = "https://<scrubbed-url-domain>"
-API_BASE_URL = "https://<scrubbed-url-domain>"
+AUTH_BASE_URL = "https://login.lexusdrivers.com.au"
+OPENIDM_BASE_URL = "https://login.lexusdrivers.com.au"
+API_BASE_URL = "https://onecdn.telematicsct.com.au"
 
 AUTHENTICATE_PATH = "/json/realms/root/realms/tmca/authenticate?authIndexType=service&authIndexValue=signin_2.0"
 AUTHORIZE_PATH = "/oauth2/realms/root/realms/tmca/authorize"
