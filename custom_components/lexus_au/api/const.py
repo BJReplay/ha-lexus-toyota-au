@@ -44,6 +44,7 @@ DEVICE_MODEL = "Home Assistant"
 APP_LABEL = "com.au.lexus.oneapp"
 BRAND = "L"
 CHANNEL = "ONEAPP"
+X_API_KEY = "j5YG2eT7pQ1Qx50UfcdYroPvhpEpyF8D9XUYoHe0"
 
 COMMAND_DOOR_LOCK = "door-lock"
 COMMAND_DOOR_UNLOCK = "door-unlock"

@@ -57,6 +57,7 @@ from .const import (
     USER_AGENT,
     VEHICLE_GUID_PATH,
     VEHICLE_HEALTH_PATH,
+    X_API_KEY,
 )
 from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
 from .models import LexusAUSnapshot, LexusAUStatus, LexusAUToken, LexusAUVehicleOverview
@@ -301,7 +302,7 @@ class LexusAUClient:
             "Authorization": f"Bearer {token.access_token}",
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
-            "X-API-KEY": self._x_api_key,
+            "X-API-KEY": X_API_KEY,
             "X-APPBRAND": BRAND,
             "X-APPVERSION": APP_VERSION,
             "X-CHANNEL": CHANNEL,
