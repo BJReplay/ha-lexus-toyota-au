@@ -7,16 +7,30 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
 from .client import (
     LexusAUClient as BaseLexusAUClient,
     _decode_jwt_claim,
+    _expect_json_response,
     _generate_pkce_code_challenge,
     _generate_pkce_code_verifier,
 )
-from .const import AUTH_BASE_URL, AUTHENTICATE_PATH, LOCALE
+from .const import (
+    ACCESS_TOKEN_PATH,
+    AUTH_API_VERSION,
+    AUTH_BASE_URL,
+    AUTHENTICATE_PATH,
+    AUTHORIZE_PATH,
+    AUTH_USER_AGENT,
+    CLIENT_ID,
+    FORGEROCK_VERSION,
+    LOCALE,
+    REDIRECT_URI,
+    TOKEN_BASIC_AUTH,
+)
 from .exceptions import (
     LexusAUAuthError,
     LexusAUInvalidOTPError,
@@ -96,8 +110,9 @@ class LexusAUClient(BaseLexusAUClient):
 
             response = await self._http.post(
                 f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
-                headers=self._auth_headers("application/json"),
-                json=payload,
+                headers=self._forgerock_headers(),
+                json=payload if payload else None,
+                content=b"" if not payload else None,
             )
             if response.status_code != httpx.codes.OK:
                 raise LexusAUAuthError(
@@ -139,6 +154,101 @@ class LexusAUClient(BaseLexusAUClient):
             f"ForgeRock authentication did not complete after {_MAX_AUTH_ROUNDS} rounds"
         )
 
+    async def _async_auth_step_4(self, token_id: str, code_challenge: str) -> str:
+        """Submit the captured OAuth authorisation decision and return its code."""
+        query = urlencode(
+            {
+                "code_challenge": code_challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        body = urlencode(
+            [
+                ("scope", "openid profile write"),
+                ("redirect_uri", REDIRECT_URI),
+                ("decision", "allow"),
+                ("scope", "openid profile write"),
+                ("client_id", CLIENT_ID),
+                ("response_type", "code"),
+                ("csrf", token_id),
+            ]
+        )
+        response = await self._http.post(
+            f"{AUTH_BASE_URL}{AUTHORIZE_PATH}?{query}",
+            headers=self._oauth_authorize_headers(token_id),
+            content=body,
+        )
+        if response.status_code not in {httpx.codes.FOUND, httpx.codes.SEE_OTHER}:
+            raise LexusAUAuthError(
+                f"Authorization step failed with HTTP {response.status_code}"
+            )
+
+        location = response.headers.get("location")
+        if not location:
+            raise LexusAUProtocolError("Authorization step returned no location header")
+        code = parse_qs(urlparse(location).query).get("code", [None])[0]
+        if not isinstance(code, str):
+            raise LexusAUProtocolError("Authorization redirect did not include code")
+        return code
+
+    async def _async_auth_step_5(
+        self, code: str, code_verifier: str
+    ) -> dict[str, Any]:
+        """Exchange the captured authorisation code and PKCE verifier for tokens."""
+        body = urlencode(
+            {
+                "client_id": CLIENT_ID,
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+                "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
+            }
+        )
+        response = await self._http.post(
+            f"{AUTH_BASE_URL}{ACCESS_TOKEN_PATH}",
+            headers=self._oauth_token_headers(),
+            content=body,
+        )
+        return _expect_json_response(response, "token exchange")
+
+    def _auth_headers(self, content_type: str) -> dict[str, str]:
+        """Return minimal captured headers for token and refresh exchanges."""
+        headers = self._oauth_token_headers()
+        headers["Content-Type"] = content_type
+        return headers
+
+    @staticmethod
+    def _forgerock_headers() -> dict[str, str]:
+        return {
+            "Accept-API-Version": AUTH_API_VERSION,
+            "Accept-Language": LOCALE,
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": AUTH_USER_AGENT,
+            "x-fr-version": FORGEROCK_VERSION,
+        }
+
+    @staticmethod
+    def _oauth_authorize_headers(token_id: str) -> dict[str, str]:
+        return {
+            "Accept": "application/x-www-form-urlencoded",
+            "Accept-API-Version": AUTH_API_VERSION,
+            "Authorization": TOKEN_BASIC_AUTH,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "iPlanetDirectoryPro": token_id,
+            "User-Agent": AUTH_USER_AGENT,
+            "x-fr-version": FORGEROCK_VERSION,
+        }
+
+    @staticmethod
+    def _oauth_token_headers() -> dict[str, str]:
+        return {
+            "Accept-API-Version": AUTH_API_VERSION,
+            "Authorization": TOKEN_BASIC_AUTH,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": AUTH_USER_AGENT,
+            "x-fr-version": FORGEROCK_VERSION,
+        }
+
     def _populate_callbacks(self, payload: dict[str, Any]) -> None:
         callbacks = payload.get("callbacks")
         if not isinstance(callbacks, list):
@@ -167,12 +277,11 @@ class LexusAUClient(BaseLexusAUClient):
                 else:
                     _reject_required_unknown(callback, callback_type, prompt)
             elif callback_type in {"ChoiceCallback", "ConfirmationCallback"}:
-                # Toyota NA's proven journey uses option zero for Local/continue/verify.
                 _set_callback_input(callback, 0)
-            elif callback_type == "HiddenValueCallback":
+            elif callback_type in {"HiddenValueCallback", "MetadataCallback"}:
                 continue
             elif callback_type == "TextOutputCallback":
-                message = prompt
+                message = _callback_output(callback, "message") or prompt
                 if message == "Invalid OTP":
                     self._pending_otp = None
                     raise LexusAUInvalidOTPError("The one-time password was rejected")
@@ -191,15 +300,23 @@ class LexusAUClient(BaseLexusAUClient):
         )
 
 
-def _callback_prompt(callback: dict[str, Any]) -> str:
+def _callback_output(callback: dict[str, Any], name: str) -> str:
     output = callback.get("output")
     if not isinstance(output, list):
         return ""
     for item in output:
-        if isinstance(item, dict) and item.get("name") == "prompt":
+        if isinstance(item, dict) and item.get("name") == name:
             value = item.get("value")
             return value if isinstance(value, str) else ""
-    if output and isinstance(output[0], dict):
+    return ""
+
+
+def _callback_prompt(callback: dict[str, Any]) -> str:
+    prompt = _callback_output(callback, "prompt")
+    if prompt:
+        return prompt
+    output = callback.get("output")
+    if output and isinstance(output, list) and isinstance(output[0], dict):
         value = output[0].get("value")
         return value if isinstance(value, str) else ""
     return ""
