@@ -10,14 +10,14 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 
-from .api import (
+from .api.auth import LexusAUClient
+from .api.client import generate_device_id
+from .api.exceptions import (
     LexusAUAuthError,
-    LexusAUClient,
     LexusAUInvalidOTPError,
     LexusAUOTPRequired,
     LexusAURequestError,
 )
-from .api.client import generate_device_id
 from .api.models import LexusAUVehicleOverview
 from .const import (
     CONF_DEVICE_ID,
