@@ -94,14 +94,24 @@ class LexusAUClient(LexusAUBaseClient):
     async def _async_perform_callback_authentication(self) -> str:
         payload = deepcopy(self._auth_state.payload) if self._auth_state else None
         for round_number in range(1, _MAX_AUTH_ROUNDS + 1):
-            if payload and "callbacks" in payload:
-                self._populate_callbacks(payload)
-            response = await self._http.post(
-                f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
-                headers=self._forgerock_headers(),
-                json=payload or None,
-                content=b"" if not payload else None,
-            )
+            try:
+                if payload:
+                    if "callbacks" in payload:
+                        self._populate_callbacks(payload)
+                    response = await self._http.post(
+                        f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
+                        headers=self._forgerock_headers(),
+                        json=payload,
+                    )
+                else:
+                    response = await self._http.post(
+                        f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
+                        headers=self._forgerock_headers(),
+                        content="",
+                    )
+            except BaseException as err:
+                raise LexusAUProtocolError("ForgeRock authentication did not return JSON") from err
+
             if response.status_code != httpx.codes.OK:
                 raise LexusAUAuthError(
                     f"ForgeRock authentication failed with HTTP {response.status_code}")
