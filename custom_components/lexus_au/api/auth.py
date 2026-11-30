@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import httpx
+import httpx2 as httpx
 
 from .client import (
     LexusAUBaseClient,
@@ -19,13 +19,24 @@ from .client import (
     _generate_pkce_code_verifier,
 )
 from .const import (
-    ACCESS_TOKEN_PATH, AUTH_API_VERSION, AUTH_BASE_URL, AUTH_USER_AGENT,
-    AUTHENTICATE_PATH, AUTHORIZE_PATH, CLIENT_ID, FORGEROCK_VERSION,
-    LOCALE, REDIRECT_URI, TOKEN_BASIC_AUTH,
+    ACCESS_TOKEN_PATH,
+    AUTH_API_VERSION,
+    AUTH_BASE_URL,
+    AUTH_USER_AGENT,
+    AUTHENTICATE_PATH,
+    AUTHORIZE_PATH,
+    CLIENT_ID,
+    FORGEROCK_VERSION,
+    LOCALE,
+    REDIRECT_URI,
+    TOKEN_BASIC_AUTH,
 )
 from .exceptions import (
-    LexusAUAuthError, LexusAUInvalidOTPError, LexusAUInvalidUsernameError,
-    LexusAUOTPRequired, LexusAUProtocolError,
+    LexusAUAuthError,
+    LexusAUInvalidOTPError,
+    LexusAUInvalidUsernameError,
+    LexusAUOTPRequired,
+    LexusAUProtocolError,
 )
 from .models import LexusAUToken
 
@@ -81,14 +92,14 @@ class LexusAUClient(LexusAUBaseClient):
             LOGGER.debug("OpenIDM password check failed but token was accepted: %s", err)
 
     async def _async_perform_callback_authentication(self) -> str:
-        payload = deepcopy(self._auth_state.payload) if self._auth_state else {}
+        payload = deepcopy(self._auth_state.payload) if self._auth_state else None
         for round_number in range(1, _MAX_AUTH_ROUNDS + 1):
             if "callbacks" in payload:
                 self._populate_callbacks(payload)
             response = await self._http.post(
                 f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
                 headers=self._forgerock_headers(),
-                json=payload if payload else None,
+                json=payload or None,
                 content=b"" if not payload else None,
             )
             if response.status_code != httpx.codes.OK:
