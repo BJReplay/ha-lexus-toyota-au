@@ -94,7 +94,7 @@ class LexusAUClient(LexusAUBaseClient):
     async def _async_perform_callback_authentication(self) -> str:
         payload = deepcopy(self._auth_state.payload) if self._auth_state else None
         for round_number in range(1, _MAX_AUTH_ROUNDS + 1):
-            if "callbacks" in payload:
+            if payload and "callbacks" in payload:
                 self._populate_callbacks(payload)
             response = await self._http.post(
                 f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
