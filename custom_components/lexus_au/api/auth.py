@@ -95,7 +95,8 @@ class LexusAUClient(LexusAUBaseClient):
             LOGGER.debug("OpenIDM password check failed but token was accepted: %s", err)
 
     async def _async_perform_callback_authentication(self) -> str:
-        payload = deepcopy(self._auth_state.payload) if self._auth_state.payload else None
+        if self._auth_state and self._auth_state.payload:
+            payload = deepcopy(self._auth_state.payload) if self._auth_state.payload else None
         for round_number in range(1, _MAX_AUTH_ROUNDS + 1):
             try:
                 if payload:
