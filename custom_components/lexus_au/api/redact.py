@@ -1,4 +1,4 @@
-"""Helpers for redacting sensitive Lexus account data from logs."""
+"""Helpers for redacting sensitive Lexus data from logs."""
 
 from __future__ import annotations
 
@@ -12,18 +12,31 @@ SENSITIVE_KEYS = {
     "password",
     "refresh_token",
     "vin",
-    "x-api-key",
-    "api_key",
-    "api-key",
+    "x_api_key",
     "guid",
-    "x-guid",
+    "x_guid",
+    "forgerockid",
+    "tmcaguid",
+    "remoteuserguid",
+    "subscriberguid",
     "deviceid",
     "device_id",
+    "imei",
+    "oldimei",
+    "euiccid",
+    "vehicleunitterminalnumber",
+    "contractid",
+    "subscriptionid",
+    "registrationnumber",
+    "emailaddress",
+    "phonenumber",
+    "address",
+    "latitude",
+    "longitude",
 }
 
 
 def redact_value(value: str | None, keep: int = 4) -> str:
-    """Return a partially redacted string."""
     if not value:
         return ""
     if len(value) <= keep * 2:
@@ -32,24 +45,16 @@ def redact_value(value: str | None, keep: int = 4) -> str:
 
 
 def redact_mapping(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Redact a mapping recursively."""
     redacted: dict[str, Any] = {}
     for key, value in payload.items():
-        normalized_key = key.lower().replace("-", "_")
-        if normalized_key in SENSITIVE_KEYS:
+        normalized = key.lower().replace("-", "_")
+        compact = normalized.replace("_", "")
+        if normalized in SENSITIVE_KEYS or compact in SENSITIVE_KEYS:
             redacted[key] = redact_value(str(value))
-            continue
-
-        if isinstance(value, Mapping):
+        elif isinstance(value, Mapping):
             redacted[key] = redact_mapping(value)
-            continue
-
-        if isinstance(value, list):
-            redacted[key] = [
-                redact_mapping(item) if isinstance(item, Mapping) else item for item in value
-            ]
-            continue
-
-        redacted[key] = value
-
+        elif isinstance(value, list):
+            redacted[key] = [redact_mapping(v) if isinstance(v, Mapping) else v for v in value]
+        else:
+            redacted[key] = value
     return redacted

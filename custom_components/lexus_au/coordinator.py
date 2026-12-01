@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 import logging
 import random
+from collections.abc import Callable
+from datetime import timedelta
 from time import monotonic
-from typing import Callable
 
-import httpx
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+import httpx2 as httpx  # type: ignore
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed  # type: ignore
 
 from .api import LexusAUAuthError, LexusAUClient, LexusAURequestError, LexusAUSnapshot
 from .const import (
@@ -241,7 +241,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     def _next_background_poll_seconds(self) -> float:
         """Calculate the next background poll using jitter and capped backoff."""
         backoff_factor = min(
-            2 ** self._poll_failure_count,
+            2**self._poll_failure_count,
             BACKGROUND_POLL_MAX_BACKOFF_FACTOR,
         )
         interval_seconds = self._base_refresh_interval_seconds * backoff_factor

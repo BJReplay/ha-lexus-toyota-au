@@ -1,47 +1,13 @@
 # Lexus AU integration for Home Assistant
-
-
 <p align="center">
-  <strong>
-    <pre>
-                       ############
-                 #########    ######### ##
-             ######           ########  ######
-          #####             ########        ####
-        #####             #########           ####
-       ####              ########               ####
-      ####             #########                 ####
-     ####             ########                    ###
-    #####           #########                     ####
-    ####           ########                       ####
-     ####         ########                        ####
-     ####         ########                       ####
-      ####        ##################################
-       ####         ###############################
-         ####                                 ###
-           #####                          ######
-              #######               ########
-                   ###################
-    </pre>
-  </strong>
-</p>
-
-<p align="center">
-  <img src="https://toyota-cms-media.s3.amazonaws.com/wp-content/uploads/2024/09/Lexus_Logo.jpg" alt="Lexus logo" height="36" />
+  <img src="/images/lexus_PNG65.png" alt="Lexus logo" height="44" />
   &nbsp;&nbsp;&nbsp;
-  <img src="https://cdn.simpleicons.org/homeassistant/41BDF5" alt="Home Assistant logo" height="44" />
+  <img src="/images/ha.jpg" alt="Home Assistant logo" height="44" />
 </p>
 
-<p align="center">
-  <strong>Lexus app is clunky, has promotional context and is slow to log into. Home Assistant is super flexible.</strong>
-</p>
+**Lexus app is clunky, has promotional context and is slow to log into. Home Assistant is super flexible.**
 
-<p align="center">
-  <a href="https://github.com/Kyry11/lex-ass"><img src="https://img.shields.io/badge/GitHub-Kyry11%2Flex--ass-181717?style=for-the-badge&logo=github" alt="GitHub repository" /></a>
-  <a href="https://hacs.xyz/"><img src="https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="HACS custom repository" /></a>
-  <img src="https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge" alt="Australia region" />
-  <img src="https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge" alt="Cloud polling" />
-</p>
+[![GitHub repository](https://img.shields.io/badge/GitHub-Kyry11%2Flex--ass-181717?style=for-the-badge&logo=github)](https://github.com/Kyry11/lex-ass) [![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 
 This repository provides a Home Assistant custom integration for the Lexus Connected Australia service. It turns supported Lexus cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, automations, and history views such as tracking state changes over time.
 
@@ -71,9 +37,10 @@ flowchart LR
 
 | Area | Available in the integration |
 | --- | --- |
-| Remote control | Refresh vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop |
+| Remote control | Refresh vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop (lock controls follow the vehicle's reported capability) |
 | Trial actions | Lock boot, unlock boot, flash headlights, sound horn, buzzer warning |
-| Core status | Fuel level, distance to empty, odometer, trip A/B, caution count, last vehicle update |
+| Core status | Fuel level, petrol range, distance to next service, service due status, maintenance required, total range, odometer, trip A/B, caution count, last vehicle update |
+| EV/PHEV data | Electric range, range with climate control, EV battery level, and remaining charge time where reported |
 | Location | Last known vehicle location as a Home Assistant `device_tracker`, plus location timestamp/name when available |
 | Vehicle openings | Front doors, rear doors, front windows, rear windows, boot, bonnet, moonroof |
 | Tire data | Front left, front right, rear left, rear right, and spare tire pressure where reported |
@@ -135,6 +102,7 @@ This repository intentionally does not publish certain app-level secrets or keys
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
 - AU-specific findings, protocol notes, and implementation history live in [`docs/`](docs/).
+- The staged plan for exposing EV range and charging data is in [`docs/ev-charging-data-plan.md`](docs/ev-charging-data-plan.md).
 - If you can confirm or refine the current trial actions on additional Lexus AU models, issues and pull requests are useful.
 
 ## Legal and safety
