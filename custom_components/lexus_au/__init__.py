@@ -7,8 +7,9 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 
 from .api import LexusAUClient
-from .const import CONF_DEVICE_ID, CONF_VIN, DOMAIN, PLATFORMS
+from .const import CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
 from .coordinator import LexusAUCoordinator
+from .token_storage import restore_token
 
 LexusAUConfigEntry = ConfigEntry
 
@@ -20,6 +21,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
         vin=entry.data[CONF_VIN],
         device_id=entry.data[CONF_DEVICE_ID],
     )
+    restore_token(client, entry.data.get(CONF_TOKEN))
     coordinator = LexusAUCoordinator(hass, entry, client)
     try:
         await coordinator.async_config_entry_first_refresh()
