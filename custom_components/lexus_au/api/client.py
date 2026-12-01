@@ -13,7 +13,7 @@ from typing import Any, Literal
 from urllib.parse import urlencode
 from uuid import uuid4
 
-import httpx2 as httpx
+import httpx2 as httpx  # type: ignore
 
 from .const import (
     AC_RESERVATION_PATH,
