@@ -22,11 +22,13 @@ from .api.models import LexusAUVehicleOverview
 from .const import (
     CONF_DEVICE_ID,
     CONF_REFRESH_INTERVAL_SECONDS,
+    CONF_TOKEN,
     CONF_VIN,
     DEFAULT_REFRESH_INTERVAL_SECONDS,
     DOMAIN,
     MIN_REFRESH_INTERVAL_SECONDS,
 )
+from .token_storage import export_token
 
 LOGGER = logging.getLogger(__name__)
 CONF_OTP = "otp"
@@ -167,7 +169,9 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, vehicle: LexusAUVehicleOverview
     ) -> Any:
         assert self._pending_data is not None
+        assert self._auth_client is not None
         data = self._pending_data
+        data[CONF_TOKEN] = export_token(self._auth_client)
         unique_id = f"{data[CONF_EMAIL]}::{data[CONF_VIN]}"
         await self.async_set_unique_id(unique_id)
         await self._async_close_auth_client()
