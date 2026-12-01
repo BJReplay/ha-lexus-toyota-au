@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.binary_sensor import (
+from homeassistant.components.binary_sensor import (  # type: ignore
     BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
@@ -124,10 +124,7 @@ async def async_setup_entry(
         [
             *(LexusAUBinarySensor(coordinator, description) for description in BINARY_SENSORS),
             *(LexusAUEngineRunningBinarySensor(coordinator, description) for description in ENGINE_BINARY_SENSORS),
-            *(
-                LexusAUMaintenanceRequiredBinarySensor(coordinator, description)
-                for description in HEALTH_BINARY_SENSORS
-            ),
+            *(LexusAUMaintenanceRequiredBinarySensor(coordinator, description) for description in HEALTH_BINARY_SENSORS),
         ]
     )
 

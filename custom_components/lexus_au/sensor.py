@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from homeassistant.components.sensor import (
+from homeassistant.components.sensor import (  # type: ignore
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTime
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.const import PERCENTAGE, UnitOfTime  # type: ignore
+from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
@@ -216,12 +216,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lexus AU status sensors."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
-    descriptions = SENSORS + (
-        EV_SENSORS if coordinator.data.vehicle.supports_ev_data else ()
-    )
-    async_add_entities(
-        LexusAUSensor(coordinator, description) for description in descriptions
-    )
+    descriptions = SENSORS + (EV_SENSORS if coordinator.data.vehicle.supports_ev_data else ())
+    async_add_entities(LexusAUSensor(coordinator, description) for description in descriptions)
 
 
 class LexusAUSensor(LexusAUEntity, SensorEntity):

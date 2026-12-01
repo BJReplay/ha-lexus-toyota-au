@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD  # type: ignore
+from homeassistant.core import HomeAssistant  # type: ignore
 
 from .api import LexusAUClient
 from .const import CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
@@ -14,7 +14,7 @@ from .token_storage import restore_token
 LexusAUConfigEntry = ConfigEntry
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool: # type: ignore
     client = LexusAUClient(
         username=entry.data[CONF_EMAIL],
         password=entry.data[CONF_PASSWORD],
@@ -33,7 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool: # type: ignore
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     coordinator: LexusAUCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
     await coordinator.async_shutdown()

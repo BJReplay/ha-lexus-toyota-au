@@ -29,10 +29,10 @@ _ensure_package(
 )
 
 try:
-    import httpx2  # noqa: F401
+    import httpx2  # type: ignore
 except ModuleNotFoundError:
     httpx2_stub = types.ModuleType("httpx2")
-    httpx2_stub.HTTPError = Exception
+    httpx2_stub.HTTPError = Exception  # type: ignore
     sys.modules["httpx2"] = httpx2_stub
 
 _client_module = importlib.import_module("custom_components.lexus_au.api.client")
@@ -151,9 +151,8 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        with patch.object(_client_module.asyncio, "sleep", new_callable=AsyncMock):
-            with self.assertRaises(LexusAURequestError):
-                await client.async_get_realtime_electric_status()
+        with patch.object(_client_module.asyncio, "sleep", new_callable=AsyncMock), self.assertRaises(LexusAURequestError):
+            await client.async_get_realtime_electric_status()
 
     async def test_realtime_failure_falls_back_to_standard_status(self) -> None:
         client = self.create_client()
@@ -167,8 +166,8 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(extras, {"electric_status": {"payload": {}}})
         request = client._async_api_request.await_args
-        self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))
-        self.assertEqual(request.kwargs["profile"], "route")
+        self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))  # type: ignore
+        self.assertEqual(request.kwargs["profile"], "route")  # type: ignore
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from .api.models import LexusAUToken
 
 def export_token(client: LexusAUClient) -> dict[str, Any]:
     """Return the client's current token in config-entry-safe form."""
-    token = client._token  # noqa: SLF001 - integration-owned client state
+    token = client._token
     if token is None:
         raise ValueError("The Lexus client has no authenticated token")
     return {
@@ -39,7 +39,7 @@ def restore_token(client: LexusAUClient, data: Any) -> None:
     refresh_token = data.get("refresh_token")
     if refresh_token is not None and not isinstance(refresh_token, str):
         return
-    client._token = LexusAUToken(  # noqa: SLF001 - integration-owned client state
+    client._token = LexusAUToken(
         access_token=access_token,
         id_token=id_token,
         refresh_token=refresh_token,

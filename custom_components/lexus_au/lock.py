@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.lock import LockEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.components.lock import LockEntity  # type: ignore
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
@@ -21,10 +21,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lexus vehicle lock entities."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
-    if (
-        coordinator.data.vehicle.supports_remote_capability("dlockUnlockCapable")
-        is False
-    ):
+    if coordinator.data.vehicle.supports_remote_capability("dlockUnlockCapable") is False:
         return
     async_add_entities([LexusAUVehicleLock(coordinator)])
 

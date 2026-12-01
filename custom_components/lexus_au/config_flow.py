@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import httpx2 as httpx
-import voluptuous as vol
-from homeassistant import config_entries
-from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+import httpx2 as httpx  # type: ignore
+import voluptuous as vol  # type: ignore
+from homeassistant import config_entries  # type: ignore
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD  # type: ignore
 
 from .api.auth import LexusAUClient
 from .api.client import generate_device_id
@@ -34,7 +34,7 @@ LOGGER = logging.getLogger(__name__)
 CONF_OTP = "otp"
 
 
-class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore
     """Configure an account, discover its vehicles, then bind one vehicle."""
 
     VERSION = 3
@@ -50,11 +50,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip().lower()
-            device_id = (
-                self._reauth_entry.data.get(CONF_DEVICE_ID, generate_device_id())
-                if self._reauth_entry
-                else generate_device_id()
-            )
+            device_id = self._reauth_entry.data.get(CONF_DEVICE_ID, generate_device_id()) if self._reauth_entry else generate_device_id()
             self._pending_data = {
                 CONF_EMAIL: email,
                 CONF_PASSWORD: user_input[CONF_PASSWORD],
@@ -95,11 +91,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 result = await self._auth_client.async_submit_otp(user_input[CONF_OTP])
-                vehicles = (
-                    result
-                    if isinstance(result, list)
-                    else await self._auth_client.async_get_vehicles()
-                )
+                vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
             except (LexusAUOTPRequired, LexusAUInvalidOTPError):
                 errors["base"] = "invalid_otp"
             except LexusAUAuthError:
@@ -117,17 +109,13 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_handle_vehicles(
-        self, vehicles: list[LexusAUVehicleOverview]
-    ) -> Any:
+    async def _async_handle_vehicles(self, vehicles: list[LexusAUVehicleOverview]) -> Any:
         if not vehicles:
             await self._async_close_auth_client()
             return self.async_abort(reason="no_vehicles")
 
         self._vehicles = {vehicle.vin: vehicle for vehicle in vehicles}
-        existing_vin = (
-            self._reauth_entry.data.get(CONF_VIN) if self._reauth_entry else None
-        )
+        existing_vin = self._reauth_entry.data.get(CONF_VIN) if self._reauth_entry else None
         if isinstance(existing_vin, str) and existing_vin.upper() in self._vehicles:
             return await self._async_select_and_finish(existing_vin.upper())
         if len(vehicles) == 1:
@@ -147,9 +135,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except Exception:
                 LOGGER.exception("Unexpected Lexus AU vehicle-selection failure")
                 errors["base"] = "unknown"
-        choices = {
-            vin: vehicle.selection_label for vin, vehicle in self._vehicles.items()
-        }
+        choices = {vin: vehicle.selection_label for vin, vehicle in self._vehicles.items()}
         return self.async_show_form(
             step_id="vehicle",
             data_schema=vol.Schema({vol.Required(CONF_VIN): vol.In(choices)}),
@@ -165,9 +151,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._pending_data[CONF_VIN] = vehicle.vin
         return await self._async_finish_authentication(vehicle)
 
-    async def _async_finish_authentication(
-        self, vehicle: LexusAUVehicleOverview
-    ) -> Any:
+    async def _async_finish_authentication(self, vehicle: LexusAUVehicleOverview) -> Any:
         assert self._pending_data is not None
         assert self._auth_client is not None
         data = self._pending_data
@@ -180,9 +164,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(
                 title=vehicle.selection_label,
                 data=data,
-                options={
-                    CONF_REFRESH_INTERVAL_SECONDS: DEFAULT_REFRESH_INTERVAL_SECONDS
-                },
+                options={CONF_REFRESH_INTERVAL_SECONDS: DEFAULT_REFRESH_INTERVAL_SECONDS},
             )
         clean = {**self._reauth_entry.data, **data}
         clean.pop("lexus_api_key", None)
@@ -202,9 +184,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._auth_client = None
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> Any:
-        self._reauth_entry = self.hass.config_entries.async_get_entry(
-            self.context["entry_id"]
-        )
+        self._reauth_entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         self._default_email = entry_data[CONF_EMAIL]
         return await self.async_step_user()
 
@@ -230,9 +210,7 @@ class LexusAUOptionsFlow(config_entries.OptionsFlow):
                         CONF_REFRESH_INTERVAL_SECONDS,
                         DEFAULT_REFRESH_INTERVAL_SECONDS,
                     ),
-                ): vol.All(
-                    vol.Coerce(int), vol.Range(min=MIN_REFRESH_INTERVAL_SECONDS)
-                )
+                ): vol.All(vol.Coerce(int), vol.Range(min=MIN_REFRESH_INTERVAL_SECONDS))
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

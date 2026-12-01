@@ -1,47 +1,13 @@
 # Lexus AU integration for Home Assistant
-
-
 <p align="center">
-  <strong>
-    <pre>
-                       ############
-                 #########    ######### ##
-             ######           ########  ######
-          #####             ########        ####
-        #####             #########           ####
-       ####              ########               ####
-      ####             #########                 ####
-     ####             ########                    ###
-    #####           #########                     ####
-    ####           ########                       ####
-     ####         ########                        ####
-     ####         ########                       ####
-      ####        ##################################
-       ####         ###############################
-         ####                                 ###
-           #####                          ######
-              #######               ########
-                   ###################
-    </pre>
-  </strong>
-</p>
-
-<p align="center">
-  <img src="https://toyota-cms-media.s3.amazonaws.com/wp-content/uploads/2024/09/Lexus_Logo.jpg" alt="Lexus logo" height="36" />
+  <img src="/images/lexus_PNG65.png" alt="Lexus logo" height="44" />
   &nbsp;&nbsp;&nbsp;
-  <img src="https://cdn.simpleicons.org/homeassistant/41BDF5" alt="Home Assistant logo" height="44" />
+  <img src="/images/ha.jpg" alt="Home Assistant logo" height="44" />
 </p>
 
-<p align="center">
-  <strong>Lexus app is clunky, has promotional context and is slow to log into. Home Assistant is super flexible.</strong>
-</p>
+**Lexus app is clunky, has promotional context and is slow to log into. Home Assistant is super flexible.**
 
-<p align="center">
-  <a href="https://github.com/Kyry11/lex-ass"><img src="https://img.shields.io/badge/GitHub-Kyry11%2Flex--ass-181717?style=for-the-badge&logo=github" alt="GitHub repository" /></a>
-  <a href="https://hacs.xyz/"><img src="https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="HACS custom repository" /></a>
-  <img src="https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge" alt="Australia region" />
-  <img src="https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge" alt="Cloud polling" />
-</p>
+[![GitHub repository](https://img.shields.io/badge/GitHub-Kyry11%2Flex--ass-181717?style=for-the-badge&logo=github)](https://github.com/Kyry11/lex-ass) [![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 
 This repository provides a Home Assistant custom integration for the Lexus Connected Australia service. It turns supported Lexus cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, automations, and history views such as tracking state changes over time.
 

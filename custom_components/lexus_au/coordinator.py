@@ -9,10 +9,10 @@ from collections.abc import Callable
 from datetime import timedelta
 from time import monotonic
 
-import httpx2 as httpx
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+import httpx2 as httpx  # type: ignore
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed  # type: ignore
 
 from .api import LexusAUAuthError, LexusAUClient, LexusAURequestError, LexusAUSnapshot
 from .const import (

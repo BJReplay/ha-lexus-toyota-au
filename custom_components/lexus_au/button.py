@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.components.button import ButtonEntity, ButtonEntityDescription  # type: ignore
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
@@ -105,14 +105,9 @@ async def async_setup_entry(
         description
         for description in BUTTONS
         if description.capability_key is None
-        or coordinator.data.vehicle.supports_remote_capability(
-            description.capability_key
-        )
-        is not False
+        or coordinator.data.vehicle.supports_remote_capability(description.capability_key) is not False
     )
-    async_add_entities(
-        LexusAUButton(coordinator, description) for description in descriptions
-    )
+    async_add_entities(LexusAUButton(coordinator, description) for description in descriptions)
 
 
 class LexusAUButton(LexusAUEntity, ButtonEntity):

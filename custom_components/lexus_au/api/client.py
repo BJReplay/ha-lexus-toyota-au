@@ -41,8 +41,8 @@ from .const import (
     COMMAND_VALUE_OFF,
     COMMAND_VALUE_ON,
     DEVICE_TIMEZONE,
-    ELECTRIC_STATUS_PATH,
     ELECTRIC_REALTIME_STATUS_PATH,
+    ELECTRIC_STATUS_PATH,
     LOCALE,
     OPENIDM_BASE_URL,
     OS_NAME,
@@ -77,16 +77,13 @@ _TRIAL_HAZARD_FLASH_DURATION_SECONDS = 1.0
 _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS = 1.0
 _REALTIME_STATUS_POLL_INTERVAL_SECONDS = 30
 _REALTIME_STATUS_POLL_ATTEMPTS = 2
-HeaderProfile = Literal[
-    "common", "account", "route", "route_no_brand", "regional", "realtime"
-]
+HeaderProfile = Literal["common", "account", "route", "route_no_brand", "regional", "realtime"]
 
 
 class LexusAUBaseClient:
     """Base transport client. Authentication is implemented by auth.LexusAUClient."""
 
-    def __init__(self, *, username: str, password: str, device_id: str,
-                 vin: str | None = None, timeout: float = 30.0) -> None:
+    def __init__(self, *, username: str, password: str, device_id: str, vin: str | None = None, timeout: float = 30.0) -> None:
         self._username = username
         self._password = password
         self._vin = vin.upper() if vin else None
@@ -151,21 +148,17 @@ class LexusAUBaseClient:
             if key in extras:
                 merged = _merge_payload_sections(merged, extras[key])
         return LexusAUSnapshot(
-            vehicle=vehicle, status=LexusAUStatus.from_payload(merged), account=account,
+            vehicle=vehicle,
+            status=LexusAUStatus.from_payload(merged),
+            account=account,
             climate_settings=extras.get("climate_settings"),
             ac_reservations=extras.get("ac_reservation"),
             electric_status=extras.get("electric_status"),
             vehicle_health=extras.get("vehicle_health"),
-            health_report=(
-                LexusAUHealthReport.from_payload(extras["health_report"])
-                if "health_report" in extras
-                else None
-            ),
+            health_report=(LexusAUHealthReport.from_payload(extras["health_report"]) if "health_report" in extras else None),
         )
 
-    async def _optional_electric_status(
-        self, extras: dict[str, dict[str, Any]]
-    ) -> None:
+    async def _optional_electric_status(self, extras: dict[str, dict[str, Any]]) -> None:
         try:
             response = await self.async_get_realtime_electric_status()
         except (LexusAURequestError, httpx.HTTPError) as err:
@@ -174,9 +167,7 @@ class LexusAUBaseClient:
                 err,
             )
             try:
-                response = await self._async_api_request(
-                    "GET", ELECTRIC_STATUS_PATH, profile="route"
-                )
+                response = await self._async_api_request("GET", ELECTRIC_STATUS_PATH, profile="route")
             except (LexusAURequestError, httpx.HTTPError) as fallback_err:
                 LOGGER.debug(
                     "Optional AU endpoint %s failed: %s",
@@ -188,37 +179,24 @@ class LexusAUBaseClient:
 
     async def async_get_realtime_electric_status(self) -> dict[str, Any]:
         """Request fresh EV data and poll until the vehicle completes its update."""
-        response = await self._async_api_request(
-            "POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime"
-        )
+        response = await self._async_api_request("POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime")
         request_no = _payload_section(response).get("appRequestNo")
         if not isinstance(request_no, str) or not request_no:
-            raise LexusAUProtocolError(
-                "EV realtime status request returned no appRequestNo"
-            )
+            raise LexusAUProtocolError("EV realtime status request returned no appRequestNo")
 
-        status_path = (
-            f"{ELECTRIC_STATUS_PATH}?"
-            f"{urlencode({'realtime-status': request_no})}"
-        )
+        status_path = f"{ELECTRIC_STATUS_PATH}?{urlencode({'realtime-status': request_no})}"
         for attempt in range(_REALTIME_STATUS_POLL_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(_REALTIME_STATUS_POLL_INTERVAL_SECONDS)
-            response = await self._async_api_request(
-                "GET", status_path, profile="route"
-            )
+            response = await self._async_api_request("GET", status_path, profile="route")
             result = _payload_section(response).get("realtimeStatusResult")
             if not isinstance(result, dict):
-                raise LexusAUProtocolError(
-                    "EV realtime status response has no realtimeStatusResult"
-                )
+                raise LexusAUProtocolError("EV realtime status response has no realtimeStatusResult")
             status = result.get("status")
             if status == 0:
                 return response
             if status != 9:
-                raise LexusAUProtocolError(
-                    f"EV realtime status returned unexpected status: {status!r}"
-                )
+                raise LexusAUProtocolError(f"EV realtime status returned unexpected status: {status!r}")
 
         raise LexusAURequestError("EV realtime status request did not complete")
 
@@ -237,19 +215,17 @@ class LexusAUBaseClient:
 
     async def async_refresh_remote_status(self) -> dict[str, Any]:
         return await self._async_api_request(
-            "POST", REMOTE_REFRESH_PATH, profile="route",
+            "POST",
+            REMOTE_REFRESH_PATH,
+            profile="route",
             json_body={"autoFixPopup": False},
         )
 
     async def async_lock_doors(self) -> dict[str, Any]:
-        return await self.async_send_remote_command(
-            COMMAND_DOOR_LOCK, auto_fix_popup=False
-        )
+        return await self.async_send_remote_command(COMMAND_DOOR_LOCK, auto_fix_popup=False)
 
     async def async_unlock_doors(self) -> dict[str, Any]:
-        return await self.async_send_remote_command(
-            COMMAND_DOOR_UNLOCK, auto_fix_popup=False
-        )
+        return await self.async_send_remote_command(COMMAND_DOOR_UNLOCK, auto_fix_popup=False)
 
     async def async_start_engine_inferred(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_ENGINE_START, value=COMMAND_VALUE_ON)
@@ -270,13 +246,12 @@ class LexusAUBaseClient:
         return await self.async_send_remote_command(COMMAND_HAZARD_OFF, value=COMMAND_VALUE_OFF)
 
     async def async_flash_hazards(self) -> dict[str, Any]:
-        return await self._async_momentary_command_sequence(
-            COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _TRIAL_HAZARD_FLASH_DURATION_SECONDS)
+        return await self._async_momentary_command_sequence(COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _TRIAL_HAZARD_FLASH_DURATION_SECONDS)
 
     async def async_flash_headlights_trial(self) -> dict[str, Any]:
         return await self._async_momentary_command_sequence(
-            COMMAND_HEADLIGHT_ON, COMMAND_HEADLIGHT_OFF,
-            _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS)
+            COMMAND_HEADLIGHT_ON, COMMAND_HEADLIGHT_OFF, _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS
+        )
 
     async def async_sound_horn_trial(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_SOUND_HORN)
@@ -284,9 +259,7 @@ class LexusAUBaseClient:
     async def async_buzzer_warning_trial(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_BUZZER_WARNING)
 
-    async def _async_momentary_command_sequence(
-        self, on_command: str, off_command: str, duration: float
-    ) -> dict[str, Any]:
+    async def _async_momentary_command_sequence(self, on_command: str, off_command: str, duration: float) -> dict[str, Any]:
         on_response = await self.async_send_remote_command(on_command)
         await asyncio.sleep(duration)
         off_response = await self.async_send_remote_command(off_command)
@@ -305,8 +278,7 @@ class LexusAUBaseClient:
         body["command"] = command
         if value is not None:
             body["value"] = value
-        return await self._async_api_request(
-            "POST", REMOTE_COMMAND_PATH, profile="route", json_body=body)
+        return await self._async_api_request("POST", REMOTE_COMMAND_PATH, profile="route", json_body=body)
 
     async def async_login(self, *, force: bool = False) -> None:
         if not force and self._token and not self._token.should_refresh:
@@ -323,13 +295,17 @@ class LexusAUBaseClient:
         raise NotImplementedError
 
     async def _async_refresh_tokens(self, refresh_token: str) -> None:
-        body = urlencode({
-            "client_id": CLIENT_ID, "redirect_uri": REDIRECT_URI,
-            "grant_type": "refresh_token", "refresh_token": refresh_token,
-        })
+        body = urlencode(
+            {
+                "client_id": CLIENT_ID,
+                "redirect_uri": REDIRECT_URI,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            }
+        )
         response = await self._http.post(
-            f"{AUTH_BASE_URL}{ACCESS_TOKEN_PATH}",
-            headers=self._auth_headers("application/x-www-form-urlencoded"), content=body)
+            f"{AUTH_BASE_URL}{ACCESS_TOKEN_PATH}", headers=self._auth_headers("application/x-www-form-urlencoded"), content=body
+        )
         if response.status_code != httpx.codes.OK:
             raise LexusAUAuthError(f"Refresh-token exchange failed with HTTP {response.status_code}")
         data = response.json()
@@ -338,7 +314,8 @@ class LexusAUBaseClient:
         if not access_token or not id_token:
             raise LexusAUProtocolError("Refresh-token exchange returned incomplete data")
         self._token = LexusAUToken(
-            access_token=access_token, id_token=id_token,
+            access_token=access_token,
+            id_token=id_token,
             refresh_token=data.get("refresh_token", refresh_token),
             subject=_decode_jwt_claim(access_token, "sub"),
             expires_at=datetime.now(UTC) + timedelta(seconds=int(data.get("expires_in", 3600))),
@@ -351,28 +328,30 @@ class LexusAUBaseClient:
                 "Authorization": access_token,
                 "X-Openidm-Password": "anonymous",
                 "X-Openidm-Username": "anonymous",
-                "Content-Type": "application/json", "User-Agent": USER_AGENT,
-            }, content=b"")
+                "Content-Type": "application/json",
+                "User-Agent": USER_AGENT,
+            },
+            content=b"",
+        )
         if response.status_code != httpx.codes.OK:
             raise LexusAUAuthError(f"Password service check failed with HTTP {response.status_code}")
 
     async def _async_api_request(
-        self, method: str, path: str, *, profile: HeaderProfile,
+        self,
+        method: str,
+        path: str,
+        *,
+        profile: HeaderProfile,
         json_body: dict[str, Any] | None = None,
         retry_on_auth_failure: bool = True,
     ) -> dict[str, Any]:
         await self.async_login()
-        response = await self._http.request(
-            method, f"{API_BASE_URL}{path}", headers=self._api_headers(profile),
-            json=json_body)
+        response = await self._http.request(method, f"{API_BASE_URL}{path}", headers=self._api_headers(profile), json=json_body)
         if response.status_code == httpx.codes.UNAUTHORIZED and retry_on_auth_failure:
             await self.async_login(force=True)
-            return await self._async_api_request(
-                method, path, profile=profile, json_body=json_body,
-                retry_on_auth_failure=False)
+            return await self._async_api_request(method, path, profile=profile, json_body=json_body, retry_on_auth_failure=False)
         if response.status_code >= 400:
-            raise LexusAURequestError(
-                f"AU API request failed: {method} {path} -> {response.status_code}")
+            raise LexusAURequestError(f"AU API request failed: {method} {path} -> {response.status_code}")
         if not response.content:
             return {}
         payload = response.json()
@@ -385,12 +364,18 @@ class LexusAUBaseClient:
         token = self._require_token()
         headers = {
             "Authorization": f"Bearer {token.access_token}",
-            "Content-Type": "application/json", "User-Agent": USER_AGENT,
-            "X-API-KEY": X_API_KEY, "X-APPBRAND": BRAND,
-            "X-APPVERSION": APP_VERSION, "X-CHANNEL": CHANNEL,
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            "X-API-KEY": X_API_KEY,
+            "X-APPBRAND": BRAND,
+            "X-APPVERSION": APP_VERSION,
+            "X-CHANNEL": CHANNEL,
             "X-CORRELATIONID": str(uuid4()),
-            "X-DEVICE-TIMEZONE": DEVICE_TIMEZONE, "X-GUID": token.subject,
-            "X-LOCALE": LOCALE, "X-OSNAME": OS_NAME, "X-OSVERSION": OS_VERSION,
+            "X-DEVICE-TIMEZONE": DEVICE_TIMEZONE,
+            "X-GUID": token.subject,
+            "X-LOCALE": LOCALE,
+            "X-OSNAME": OS_NAME,
+            "X-OSVERSION": OS_VERSION,
         }
         if profile == "account":
             headers |= {"GUID": token.subject, "X-BRAND": BRAND}
@@ -403,8 +388,10 @@ class LexusAUBaseClient:
                 headers["X-CORRELATION-ID"] = str(uuid4())
         elif profile == "regional":
             headers |= {
-                "VIN": self._require_vin(), "GENERATION": self._generation(),
-                "X-REGION": self._region(), "X-BRAND": BRAND,
+                "VIN": self._require_vin(),
+                "GENERATION": self._generation(),
+                "X-REGION": self._region(),
+                "X-BRAND": BRAND,
             }
         return headers
 
@@ -435,7 +422,8 @@ class LexusAUBaseClient:
     def _auth_headers(self, content_type: str) -> dict[str, str]:
         return {
             "Authorization": TOKEN_BASIC_AUTH,
-            "Content-Type": content_type, "User-Agent": USER_AGENT,
+            "Content-Type": content_type,
+            "User-Agent": USER_AGENT,
         }
 
 
@@ -481,9 +469,7 @@ def _payload_section(payload: dict[str, Any]) -> dict[str, Any]:
     return nested if isinstance(nested, dict) else payload
 
 
-def _merge_payload_sections(
-    primary: dict[str, Any], secondary: dict[str, Any]
-) -> dict[str, Any]:
+def _merge_payload_sections(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
     merged = dict(primary)
     merged_payload = dict(_payload_section(primary))
     secondary_payload = _payload_section(secondary)

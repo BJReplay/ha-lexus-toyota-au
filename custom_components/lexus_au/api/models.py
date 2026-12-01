@@ -49,9 +49,7 @@ class LexusAUVehicleOverview:
     @property
     def supports_ev_data(self) -> bool:
         features = self.raw.get("features")
-        return self.ev_vehicle or (
-            isinstance(features, dict) and features.get("evBattery") == 1
-        )
+        return self.ev_vehicle or (isinstance(features, dict) and features.get("evBattery") == 1)
 
     def supports_remote_capability(self, capability: str) -> bool | None:
         capabilities = self.raw.get("remoteServiceCapabilities")
@@ -187,11 +185,7 @@ class LexusAUStatus:
             return self.ev_range_unit
         fuel_unit = self.distance_to_empty_unit
         ev_unit = self.ev_range_unit
-        if (
-            not fuel_unit
-            or not ev_unit
-            or fuel_unit.strip().casefold() != ev_unit.strip().casefold()
-        ):
+        if not fuel_unit or not ev_unit or fuel_unit.strip().casefold() != ev_unit.strip().casefold():
             return None
         return fuel_unit
 
@@ -390,7 +384,7 @@ def _door_states(data: dict[str, Any]) -> dict[str, LexusAUDoorState]:
         for section in sections:
             if not isinstance(section, dict):
                 continue
-            key = _DOORS.get((label, section.get("section")))
+            key = _DOORS.get((label, section.get("section"))) # type: ignore
             values = section.get("values")
             if not key or not isinstance(values, list):
                 continue
