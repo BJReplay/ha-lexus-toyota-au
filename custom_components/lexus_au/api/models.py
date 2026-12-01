@@ -46,6 +46,13 @@ class LexusAUVehicleOverview:
             return f"{self.nickname} - {details}"
         return self.nickname or details or f"Lexus {self.vin[-6:]}"
 
+    @property
+    def supports_ev_data(self) -> bool:
+        features = self.raw.get("features")
+        return self.ev_vehicle or (
+            isinstance(features, dict) and features.get("evBattery") == 1
+        )
+
     @classmethod
     def from_vehicle_payload(cls, candidate: dict[str, Any]) -> LexusAUVehicleOverview | None:
         vin = _first_string(candidate, "vin", "VIN")
@@ -135,6 +142,33 @@ class LexusAUStatus:
     door_states: dict[str, LexusAUDoorState] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
+    @property
+    def total_range(self) -> float | None:
+        """Return a total range only when fuel and EV ranges can be safely combined."""
+        if self.ev_range is None:
+            return None
+        if self.distance_to_empty is None:
+            return self.ev_range
+        if self.total_range_unit is None:
+            return None
+        return self.distance_to_empty + self.ev_range
+
+    @property
+    def total_range_unit(self) -> str | None:
+        if self.ev_range is None:
+            return None
+        if self.distance_to_empty is None:
+            return self.ev_range_unit
+        fuel_unit = self.distance_to_empty_unit
+        ev_unit = self.ev_range_unit
+        if (
+            not fuel_unit
+            or not ev_unit
+            or fuel_unit.strip().casefold() != ev_unit.strip().casefold()
+        ):
+            return None
+        return fuel_unit
+
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUStatus:
         data = _payload(payload)
@@ -143,6 +177,7 @@ class LexusAUStatus:
         trip_a = _trip(data, "Trip A", "tripA")
         trip_b = _trip(data, "Trip B", "tripB")
         remaining = _int(data, "remainingChargeTime")
+        ev_range, ev_range_value_unit = _number(data, "evTravelableDistance", "evDistance")
         if remaining is not None and remaining > 1440:
             remaining = None
         return cls(
@@ -178,9 +213,9 @@ class LexusAUStatus:
             caution_count=_int(data, "cautionOverallCount"),
             engine_running=_engine_state(data),
             battery_level=_number(data, "chargeRemainingAmount")[0],
-            ev_range=_number(data, "evTravelableDistance", "evDistance")[0],
+            ev_range=ev_range,
             ev_range_with_climate=_number(data, "evDistanceAC")[0],
-            ev_range_unit=_string(data, "evDistanceUnit"),
+            ev_range_unit=_string(data, "evDistanceUnit") or ev_range_value_unit,
             remaining_charge_time_minutes=remaining,
             all_doors_locked=_all_locked(doors),
             driver_door_locked=(doors.get("driver_side_door") or LexusAUDoorState()).locked,

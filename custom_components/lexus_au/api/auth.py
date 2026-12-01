@@ -246,6 +246,13 @@ class LexusAUClient(LexusAUBaseClient):
                     _set_callback_input(callback, self._password)
                 else:
                     _reject_required_unknown(callback, callback_type, prompt)
+            elif callback_type == "BooleanAttributeInputCallback":
+                callback_name = _callback_output(callback, "name").strip().casefold()
+                if callback_name == "remember my device":
+                    if self._pending_otp is not None:
+                        _set_callback_input(callback, True)
+                else:
+                    _reject_required_unknown(callback, callback_type, prompt)
             elif callback_type in {"ChoiceCallback", "ConfirmationCallback"}:
                 _set_callback_input(callback, 0)
             elif callback_type in {"HiddenValueCallback", "MetadataCallback"}:

@@ -9,9 +9,10 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -143,6 +144,54 @@ SENSORS: tuple[LexusAUSensorDescription, ...] = (
     ),
 )
 
+EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
+    LexusAUSensorDescription(
+        key="total_range",
+        translation_key="total_range",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:map-marker-distance",
+        value_attr="total_range",
+        unit_attr="total_range_unit",
+    ),
+    LexusAUSensorDescription(
+        key="ev_range",
+        translation_key="ev_range",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:ev-station",
+        value_attr="ev_range",
+        unit_attr="ev_range_unit",
+    ),
+    LexusAUSensorDescription(
+        key="ev_range_with_climate",
+        translation_key="ev_range_with_climate",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:car-defrost-front",
+        value_attr="ev_range_with_climate",
+        unit_attr="ev_range_unit",
+    ),
+    LexusAUSensorDescription(
+        key="battery_level",
+        translation_key="battery_level",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:battery",
+        native_unit_of_measurement=PERCENTAGE,
+        value_attr="battery_level",
+    ),
+    LexusAUSensorDescription(
+        key="remaining_charge_time",
+        translation_key="remaining_charge_time",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:timer-outline",
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_attr="remaining_charge_time_minutes",
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -151,7 +200,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lexus AU status sensors."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(LexusAUSensor(coordinator, description) for description in SENSORS)
+    descriptions = SENSORS + (
+        EV_SENSORS if coordinator.data.vehicle.supports_ev_data else ()
+    )
+    async_add_entities(
+        LexusAUSensor(coordinator, description) for description in descriptions
+    )
 
 
 class LexusAUSensor(LexusAUEntity, SensorEntity):

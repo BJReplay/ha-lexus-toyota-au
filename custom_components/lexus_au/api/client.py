@@ -130,7 +130,7 @@ class LexusAUBaseClient:
             optional("ac_reservation", AC_RESERVATION_PATH, "route"),
             optional("vehicle_health", VEHICLE_HEALTH_PATH, "regional"),
         ]
-        if vehicle.ev_vehicle or _feature_enabled(vehicle.raw, "evBattery"):
+        if vehicle.supports_ev_data:
             calls.append(optional("electric_status", ELECTRIC_STATUS_PATH, "route"))
         await asyncio.gather(*calls)
         merged = route_status
@@ -403,8 +403,3 @@ def _merge_payload_sections(
             merged_payload[key] = {**merged_payload[key], **value}
     merged["payload"] = merged_payload
     return merged
-
-
-def _feature_enabled(raw: dict[str, Any], name: str) -> bool:
-    features = raw.get("features")
-    return isinstance(features, dict) and features.get(name) == 1

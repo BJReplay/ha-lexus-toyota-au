@@ -73,7 +73,8 @@ flowchart LR
 | --- | --- |
 | Remote control | Refresh vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop |
 | Trial actions | Lock boot, unlock boot, flash headlights, sound horn, buzzer warning |
-| Core status | Fuel level, distance to empty, odometer, trip A/B, caution count, last vehicle update |
+| Core status | Fuel level, petrol range, total range, odometer, trip A/B, caution count, last vehicle update |
+| EV/PHEV data | Electric range, range with climate control, EV battery level, and remaining charge time where reported |
 | Location | Last known vehicle location as a Home Assistant `device_tracker`, plus location timestamp/name when available |
 | Vehicle openings | Front doors, rear doors, front windows, rear windows, boot, bonnet, moonroof |
 | Tire data | Front left, front right, rear left, rear right, and spare tire pressure where reported |
@@ -135,6 +136,7 @@ This repository intentionally does not publish certain app-level secrets or keys
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
 - AU-specific findings, protocol notes, and implementation history live in [`docs/`](docs/).
+- The staged plan for exposing EV range and charging data is in [`docs/ev-charging-data-plan.md`](docs/ev-charging-data-plan.md).
 - If you can confirm or refine the current trial actions on additional Lexus AU models, issues and pull requests are useful.
 
 ## Legal and safety

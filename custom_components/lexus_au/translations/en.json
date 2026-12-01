@@ -150,8 +150,23 @@
       "fuel_level": {
         "name": "Fuel level"
       },
+      "total_range": {
+        "name": "Total range"
+      },
+      "ev_range": {
+        "name": "Electric range"
+      },
+      "ev_range_with_climate": {
+        "name": "Electric range with climate control"
+      },
+      "battery_level": {
+        "name": "EV battery level"
+      },
+      "remaining_charge_time": {
+        "name": "Remaining charge time"
+      },
       "distance_to_empty": {
-        "name": "Distance to empty"
+        "name": "Petrol range"
       },
       "odometer": {
         "name": "Odometer"
