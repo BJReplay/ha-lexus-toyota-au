@@ -47,6 +47,7 @@ _MAX_AUTH_ROUNDS = 15
 @dataclass(slots=True)
 class ForgeRockAuthState:
     payload: dict[str, Any]
+    awaiting_otp: bool = False
 
 
 class LexusAUClient(LexusAUBaseClient):
@@ -63,14 +64,16 @@ class LexusAUClient(LexusAUBaseClient):
         self._pending_otp = otp.strip()
         if not self._pending_otp:
             raise LexusAUInvalidOTPError("A one-time password is required")
+        else:
+            self._auth_state.awaiting_otp = False
         return await self.async_test_connection()
 
     async def _async_full_login(self) -> None:
         code_verifier = _generate_pkce_code_verifier()
         code_challenge = _generate_pkce_code_challenge(code_verifier)
         token_id = await self._async_perform_callback_authentication()
-        code = await self._async_auth_step_4(token_id, code_challenge)
-        token_payload = await self._async_auth_step_5(code, code_verifier)
+        code = await self._async_perform_callback_authorization(token_id, code_challenge)
+        token_payload = await self._async_perform_obtain_access_token(code, code_verifier)
         try:
             access_token = token_payload["access_token"]
             id_token = token_payload["id_token"]
@@ -92,7 +95,7 @@ class LexusAUClient(LexusAUBaseClient):
             LOGGER.debug("OpenIDM password check failed but token was accepted: %s", err)
 
     async def _async_perform_callback_authentication(self) -> str:
-        payload = deepcopy(self._auth_state.payload) if self._auth_state else None
+        payload = deepcopy(self._auth_state.payload) if self._auth_state.payload else None
         for round_number in range(1, _MAX_AUTH_ROUNDS + 1):
             try:
                 if payload:
@@ -131,7 +134,8 @@ class LexusAUClient(LexusAUBaseClient):
                 raise LexusAUProtocolError(
                     "ForgeRock authentication returned neither tokenId nor callbacks")
             if self._requires_otp(callbacks) and self._pending_otp is None:
-                self._auth_state = ForgeRockAuthState(deepcopy(result))
+                self._auth_state.payload = ForgeRockAuthState(deepcopy(result))
+                self._auth_state.awaiting_otp = True
                 raise LexusAUOTPRequired(self._auth_state)
             LOGGER.debug(
                 "ForgeRock authentication round %s returned callbacks: %s",
@@ -142,7 +146,7 @@ class LexusAUClient(LexusAUBaseClient):
         raise LexusAUAuthError(
             f"ForgeRock authentication did not complete after {_MAX_AUTH_ROUNDS} rounds")
 
-    async def _async_auth_step_4(self, token_id: str, code_challenge: str) -> str:
+    async def _async_perform_callback_authorization(self, token_id: str, code_challenge: str) -> str:
         query = urlencode({
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
@@ -167,7 +171,7 @@ class LexusAUClient(LexusAUBaseClient):
             raise LexusAUProtocolError("Authorization redirect did not include code")
         return code
 
-    async def _async_auth_step_5(
+    async def _async_perform_obtain_access_token(
         self, code: str, code_verifier: str
     ) -> dict[str, Any]:
         body = urlencode({
