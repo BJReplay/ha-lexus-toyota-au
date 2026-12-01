@@ -166,7 +166,7 @@
         "name": "Remaining charge time"
       },
       "distance_to_empty": {
-        "name": "Petrol range"
+        "name": "Fuel range"
       },
       "odometer": {
         "name": "Odometer"
