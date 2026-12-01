@@ -1,0 +1,175 @@
+"""Tests for captured Lexus API request construction."""
+
+import importlib
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+
+_ROOT = Path(__file__).parents[1]
+
+
+def _ensure_package(name: str, path: Path) -> None:
+    if name not in sys.modules:
+        package = types.ModuleType(name)
+        package.__path__ = [str(path)]
+        sys.modules[name] = package
+
+
+_ensure_package("custom_components", _ROOT / "custom_components")
+_ensure_package(
+    "custom_components.lexus_au", _ROOT / "custom_components" / "lexus_au"
+)
+_ensure_package(
+    "custom_components.lexus_au.api",
+    _ROOT / "custom_components" / "lexus_au" / "api",
+)
+
+try:
+    import httpx2  # noqa: F401
+except ModuleNotFoundError:
+    httpx2_stub = types.ModuleType("httpx2")
+    httpx2_stub.HTTPError = Exception
+    sys.modules["httpx2"] = httpx2_stub
+
+_client_module = importlib.import_module("custom_components.lexus_au.api.client")
+LexusAUBaseClient = _client_module.LexusAUBaseClient
+LexusAUProtocolError = _client_module.LexusAUProtocolError
+LexusAURequestError = _client_module.LexusAURequestError
+
+
+class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
+    def create_client(self) -> LexusAUBaseClient:
+        client = object.__new__(LexusAUBaseClient)
+        client._device_id = "generated-home-assistant-device-id"
+        client._vin = "TESTVIN"
+        client._vehicle_overview = SimpleNamespace(generation="21MM", region="AU")
+        client._token = SimpleNamespace(access_token="access-token", subject="account-guid")
+        client._async_api_request = AsyncMock(return_value={})
+        return client
+
+    async def test_lock_and_unlock_use_captured_route_payloads(self) -> None:
+        expected = (
+            ("door-lock", {"autoFixPopup": False, "command": "door-lock"}),
+            ("door-unlock", {"autoFixPopup": False, "command": "door-unlock"}),
+        )
+        for command, body in expected:
+            with self.subTest(command=command):
+                client = self.create_client()
+                if command == "door-lock":
+                    await client.async_lock_doors()
+                else:
+                    await client.async_unlock_doors()
+
+                request = client._async_api_request.await_args
+                self.assertEqual(request.args, ("POST", "/v1/remote/route/command"))
+                self.assertEqual(request.kwargs["profile"], "route")
+                self.assertEqual(request.kwargs["json_body"], body)
+
+    async def test_refresh_uses_captured_route_and_payload(self) -> None:
+        client = self.create_client()
+
+        await client.async_refresh_remote_status()
+
+        request = client._async_api_request.await_args
+        self.assertEqual(
+            request.args, ("POST", "/v1/remote/route/refresh-status")
+        )
+        self.assertEqual(request.kwargs["json_body"], {"autoFixPopup": False})
+
+    async def test_realtime_status_uses_device_id_and_polls_pending_result(self) -> None:
+        client = self.create_client()
+        client._async_api_request = AsyncMock(
+            side_effect=[
+                {"payload": {"appRequestNo": "request-123"}},
+                {"payload": {"realtimeStatusResult": {"status": 9, "result": None}}},
+                {
+                    "payload": {
+                        "realtimeStatusResult": {"status": 0, "result": 0},
+                        "vehicleInfo": {"chargeInfo": {"chargeRemainingAmount": 79}},
+                    }
+                },
+            ]
+        )
+
+        headers = client._api_headers("realtime")
+        self.assertEqual(headers["device-id"], client.device_id)
+        self.assertIn("X-CORRELATION-ID", headers)
+        route_headers = client._api_headers("route")
+        self.assertNotIn("device-id", route_headers)
+        self.assertNotIn("X-CORRELATION-ID", route_headers)
+
+        with patch.object(
+            _client_module.asyncio, "sleep", new_callable=AsyncMock
+        ) as sleep:
+            result = await client.async_get_realtime_electric_status()
+
+        self.assertEqual(
+            [request.args for request in client._async_api_request.await_args_list],
+            [
+                ("POST", "/oneapi/v2/electric/realtime-status"),
+                (
+                    "GET",
+                    "/oneapi/v3/electric/status?realtime-status=request-123",
+                ),
+                (
+                    "GET",
+                    "/oneapi/v3/electric/status?realtime-status=request-123",
+                ),
+            ],
+        )
+        self.assertEqual(
+            [
+                request.kwargs["profile"]
+                for request in client._async_api_request.await_args_list
+            ],
+            ["realtime", "route", "route"],
+        )
+        self.assertEqual(
+            result["payload"]["vehicleInfo"]["chargeInfo"]["chargeRemainingAmount"],
+            79,
+        )
+        sleep.assert_awaited_once_with(30)
+
+    async def test_realtime_status_requires_request_id(self) -> None:
+        client = self.create_client()
+        client._async_api_request = AsyncMock(return_value={"payload": {}})
+
+        with self.assertRaises(LexusAUProtocolError):
+            await client.async_get_realtime_electric_status()
+
+    async def test_realtime_status_times_out_if_still_pending(self) -> None:
+        client = self.create_client()
+        client._async_api_request = AsyncMock(
+            side_effect=[
+                {"payload": {"appRequestNo": "request-123"}},
+                {"payload": {"realtimeStatusResult": {"status": 9}}},
+                {"payload": {"realtimeStatusResult": {"status": 9}}},
+            ]
+        )
+
+        with patch.object(_client_module.asyncio, "sleep", new_callable=AsyncMock):
+            with self.assertRaises(LexusAURequestError):
+                await client.async_get_realtime_electric_status()
+
+    async def test_realtime_failure_falls_back_to_standard_status(self) -> None:
+        client = self.create_client()
+        client.async_get_realtime_electric_status = AsyncMock(
+            side_effect=LexusAURequestError("realtime request failed")
+        )
+        client._async_api_request = AsyncMock(return_value={"payload": {}})
+        extras = {}
+
+        await client._optional_electric_status(extras)
+
+        self.assertEqual(extras, {"electric_status": {"payload": {}}})
+        request = client._async_api_request.await_args
+        self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))
+        self.assertEqual(request.kwargs["profile"], "route")
+
+
+if __name__ == "__main__":
+    unittest.main()

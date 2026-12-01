@@ -103,6 +103,15 @@ ENGINE_BINARY_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
     ),
 )
 
+HEALTH_BINARY_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
+    BinarySensorEntityDescription(
+        key="maintenance_required",
+        translation_key="maintenance_required",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:car-wrench",
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -115,6 +124,10 @@ async def async_setup_entry(
         [
             *(LexusAUBinarySensor(coordinator, description) for description in BINARY_SENSORS),
             *(LexusAUEngineRunningBinarySensor(coordinator, description) for description in ENGINE_BINARY_SENSORS),
+            *(
+                LexusAUMaintenanceRequiredBinarySensor(coordinator, description)
+                for description in HEALTH_BINARY_SENSORS
+            ),
         ]
     )
 
@@ -163,3 +176,24 @@ class LexusAUEngineRunningBinarySensor(LexusAUEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return true when remote engine status reports running."""
         return self.coordinator.data.status.engine_running
+
+
+class LexusAUMaintenanceRequiredBinarySensor(LexusAUEntity, BinarySensorEntity):
+    """Binary sensor derived from the vehicle health report."""
+
+    entity_description: BinarySensorEntityDescription
+
+    def __init__(
+        self,
+        coordinator: LexusAUCoordinator,
+        description: BinarySensorEntityDescription,
+    ) -> None:
+        """Initialize the binary sensor."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether the vehicle health report requires maintenance."""
+        report = self.coordinator.data.health_report
+        return report.maintenance_required if report else None

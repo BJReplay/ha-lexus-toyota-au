@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -27,6 +27,7 @@ class LexusAUSensorDescription(SensorEntityDescription):
 
     value_attr: str
     unit_attr: str | None = None
+    source: Literal["status", "health_report"] = "status"
 
 
 SENSORS: tuple[LexusAUSensorDescription, ...] = (
@@ -61,6 +62,22 @@ SENSORS: tuple[LexusAUSensorDescription, ...] = (
         icon="mdi:map-marker-distance",
         value_attr="distance_to_empty",
         unit_attr="distance_to_empty_unit",
+    ),
+    LexusAUSensorDescription(
+        key="next_service_distance",
+        translation_key="next_service_distance",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:car-wrench",
+        value_attr="next_service_distance",
+        unit_attr="next_service_distance_unit",
+    ),
+    LexusAUSensorDescription(
+        key="service_due",
+        translation_key="service_due",
+        icon="mdi:car-wrench",
+        value_attr="service_due",
+        source="health_report",
     ),
     LexusAUSensorDescription(
         key="odometer",
@@ -177,7 +194,6 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         translation_key="battery_level",
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:battery",
         native_unit_of_measurement=PERCENTAGE,
         value_attr="battery_level",
     ),
@@ -225,6 +241,9 @@ class LexusAUSensor(LexusAUEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         """Return the current sensor value."""
+        if self.entity_description.source == "health_report":
+            report = self.coordinator.data.health_report
+            return getattr(report, self.entity_description.value_attr) if report else None
         return getattr(self.coordinator.data.status, self.entity_description.value_attr)
 
     @property

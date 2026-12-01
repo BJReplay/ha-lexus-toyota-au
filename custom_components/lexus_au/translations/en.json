@@ -120,6 +120,9 @@
       },
       "engine_running": {
         "name": "Engine running"
+      },
+      "maintenance_required": {
+        "name": "Maintenance required"
       }
     },
     "device_tracker": {
@@ -167,6 +170,12 @@
       },
       "distance_to_empty": {
         "name": "Fuel range"
+      },
+      "next_service_distance": {
+        "name": "Distance to next service"
+      },
+      "service_due": {
+        "name": "Service due status"
       },
       "odometer": {
         "name": "Odometer"

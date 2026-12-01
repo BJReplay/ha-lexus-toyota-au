@@ -19,6 +19,7 @@ class LexusAUButtonDescription(ButtonEntityDescription):
     """Description of a Lexus AU action button."""
 
     method_name: str
+    capability_key: str | None = None
 
 
 BUTTONS: tuple[LexusAUButtonDescription, ...] = (
@@ -33,12 +34,14 @@ BUTTONS: tuple[LexusAUButtonDescription, ...] = (
         translation_key="lock_doors",
         icon="mdi:lock",
         method_name="async_lock_doors",
+        capability_key="dlockUnlockCapable",
     ),
     LexusAUButtonDescription(
         key="unlock_doors",
         translation_key="unlock_doors",
         icon="mdi:lock-open-variant",
         method_name="async_unlock_doors",
+        capability_key="dlockUnlockCapable",
     ),
     LexusAUButtonDescription(
         key="flash_hazards",
@@ -98,7 +101,18 @@ async def async_setup_entry(
 ) -> None:
     """Set up button entities from a config entry."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(LexusAUButton(coordinator, description) for description in BUTTONS)
+    descriptions = (
+        description
+        for description in BUTTONS
+        if description.capability_key is None
+        or coordinator.data.vehicle.supports_remote_capability(
+            description.capability_key
+        )
+        is not False
+    )
+    async_add_entities(
+        LexusAUButton(coordinator, description) for description in descriptions
+    )
 
 
 class LexusAUButton(LexusAUEntity, ButtonEntity):

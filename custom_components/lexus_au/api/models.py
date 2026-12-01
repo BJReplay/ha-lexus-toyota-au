@@ -53,6 +53,13 @@ class LexusAUVehicleOverview:
             isinstance(features, dict) and features.get("evBattery") == 1
         )
 
+    def supports_remote_capability(self, capability: str) -> bool | None:
+        capabilities = self.raw.get("remoteServiceCapabilities")
+        if not isinstance(capabilities, dict):
+            return None
+        supported = capabilities.get(capability)
+        return supported if isinstance(supported, bool) else None
+
     @classmethod
     def from_vehicle_payload(cls, candidate: dict[str, Any]) -> LexusAUVehicleOverview | None:
         vin = _first_string(candidate, "vin", "VIN")
@@ -99,6 +106,23 @@ class LexusAUDoorState:
 
 
 @dataclass(slots=True)
+class LexusAUHealthReport:
+    maintenance_required: bool | None = None
+    service_due: str | None = None
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> LexusAUHealthReport:
+        maintenance = _payload(payload).get("maintenanceInformation")
+        if not isinstance(maintenance, dict):
+            return cls()
+        required = maintenance.get("maintenanceRequired")
+        return cls(
+            maintenance_required=required if isinstance(required, bool) else None,
+            service_due=_first_string(maintenance, "serviceDue"),
+        )
+
+
+@dataclass(slots=True)
 class LexusAUStatus:
     fetched_at: datetime
     latitude: float | None = None
@@ -109,6 +133,8 @@ class LexusAUStatus:
     fuel_level_unit: str | None = None
     distance_to_empty: float | None = None
     distance_to_empty_unit: str | None = None
+    next_service_distance: float | None = None
+    next_service_distance_unit: str | None = None
     odometer: float | None = None
     odometer_unit: str | None = None
     trip_a: float | None = None
@@ -190,6 +216,8 @@ class LexusAUStatus:
             fuel_level_unit=_number(data, "fuelLevel", "fugage")[1],
             distance_to_empty=_number(data, "distanceToEmpty", "rage")[0],
             distance_to_empty_unit=_number(data, "distanceToEmpty", "rage")[1],
+            next_service_distance=_number(data, "nextService")[0],
+            next_service_distance_unit=_number(data, "nextService")[1],
             odometer=_number(data, "odometer", "odo")[0],
             odometer_unit=_number(data, "odometer", "odo")[1],
             trip_a=trip_a[0],
@@ -234,6 +262,7 @@ class LexusAUSnapshot:
     ac_reservations: dict[str, Any] | None = field(default=None, repr=False)
     electric_status: dict[str, Any] | None = field(default=None, repr=False)
     vehicle_health: dict[str, Any] | None = field(default=None, repr=False)
+    health_report: LexusAUHealthReport | None = None
     refresh_request: dict[str, Any] | None = None
 
 

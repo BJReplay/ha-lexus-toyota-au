@@ -16,12 +16,13 @@ REMOTE_ENGINE_STATUS_PATH = "/v1/remote/route/engine-status"
 CLIMATE_SETTINGS_PATH = "/v1/remote/route/climate-settings"
 AC_RESERVATION_PATH = "/v1/remote/route/ac-reservation"
 ELECTRIC_STATUS_PATH = "/oneapi/v3/electric/status"
+ELECTRIC_REALTIME_STATUS_PATH = "/oneapi/v2/electric/realtime-status"
 TELEMETRY_V2_PATH = "/oneapi/v2/telemetry"
 VEHICLE_HEALTH_PATH = "/oneapi/v1/vehiclehealth/status"
+VEHICLE_HEALTH_REPORT_PATH = "/oneapi/v1/vehiclehealth/report"
 
-# Existing command routes remain provisional until current write captures are available.
-REMOTE_REFRESH_PATH = "/v1/global/remote/refresh-status"
-REMOTE_COMMAND_PATH = "/v1/global/remote/command"
+REMOTE_REFRESH_PATH = "/v1/remote/route/refresh-status"
+REMOTE_COMMAND_PATH = "/v1/remote/route/command"
 
 CLIENT_ID = "oneapp"
 REDIRECT_URI = "com.toyota.oneapp:/oauth2Callback"

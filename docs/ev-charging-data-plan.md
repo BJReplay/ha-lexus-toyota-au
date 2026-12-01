@@ -18,6 +18,10 @@ Total range is derived when the vehicle reports petrol and EV ranges with compat
 
 The snapshot also retains `ac_reservations` from the AC reservation endpoint. Do not treat this as an EV charging schedule unless the captured response confirms that meaning; it may describe air-conditioning reservations.
 
+The EV realtime flow uses `POST /oneapi/v2/electric/realtime-status` with the Home Assistant-generated device ID in the `device-id` header, then polls `/oneapi/v3/electric/status?realtime-status=<appRequestNo>`. Captures show pending status `9`, followed about 30 seconds later by completed status `0`; the integration now makes that bounded poll and falls back to the standard electric-status request if the realtime request fails.
+
+The Health report contains `maintenanceInformation.maintenanceRequired` and `maintenanceInformation.serviceDue`, which are exposed as a maintenance problem binary sensor and a service-status sensor. The service-history response only reports historical `serviceDate` entries, and the appointments response had no upcoming appointments. Neither confirms a next-service date, so no next-service date sensor is inferred from those fields.
+
 ## Observed app behavior
 
 The phone app shows a headline distance to empty of **586 km** and a **79%** charge level. Its detail view breaks that range into **521 km petrol** and **65 km EV**, which add up to the headline total. This confirms the user-facing meaning of total range for this vehicle: petrol range plus EV range. The app does not expose a unit selector; the observed unit is kilometres and is likely regional.
@@ -64,6 +68,8 @@ Use Home Assistant distance, percentage, and duration device classes and compati
 Add fixture-based parser tests for BEV, PHEV, and non-EV payloads; missing optional fields; zero versus missing values; alternate supported units; and data split across the status and electric-status responses. Verify that optional endpoint failure does not break the core vehicle snapshot.
 
 Range, battery, and charge-time sensors are implemented. Add charge state, power, and charge target only as their payload contracts are confirmed. Keep polling cadence aligned with the existing coordinator and do not increase polling solely to make charging status appear more real-time without evidence that the backend supports it.
+
+The captured `/oneapi/v2/telemetry` response also provides `nextService` as a distance value and unit; the integration exposes this as a distance-to-next-service sensor. This is not a service date. A date sensor should only be added after a captured Status/Health or service-history response confirms the corresponding date field.
 
 ## Open questions
 

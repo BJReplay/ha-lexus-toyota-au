@@ -42,6 +42,7 @@ from .const import (
     COMMAND_VALUE_ON,
     DEVICE_TIMEZONE,
     ELECTRIC_STATUS_PATH,
+    ELECTRIC_REALTIME_STATUS_PATH,
     LOCALE,
     OPENIDM_BASE_URL,
     OS_NAME,
@@ -57,17 +58,28 @@ from .const import (
     USER_AGENT,
     VEHICLE_GUID_PATH,
     VEHICLE_HEALTH_PATH,
+    VEHICLE_HEALTH_REPORT_PATH,
     X_API_KEY,
 )
 from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
-from .models import LexusAUSnapshot, LexusAUStatus, LexusAUToken, LexusAUVehicleOverview
+from .models import (
+    LexusAUHealthReport,
+    LexusAUSnapshot,
+    LexusAUStatus,
+    LexusAUToken,
+    LexusAUVehicleOverview,
+)
 from .redact import redact_mapping
 
 LOGGER = logging.getLogger(__name__)
 _PKCE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 _TRIAL_HAZARD_FLASH_DURATION_SECONDS = 1.0
 _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS = 1.0
-HeaderProfile = Literal["common", "account", "route", "route_no_brand", "regional"]
+_REALTIME_STATUS_POLL_INTERVAL_SECONDS = 30
+_REALTIME_STATUS_POLL_ATTEMPTS = 2
+HeaderProfile = Literal[
+    "common", "account", "route", "route_no_brand", "regional", "realtime"
+]
 
 
 class LexusAUBaseClient:
@@ -120,7 +132,7 @@ class LexusAUBaseClient:
         async def optional(name: str, path: str, profile: HeaderProfile) -> None:
             try:
                 extras[name] = await self._async_api_request("GET", path, profile=profile)
-            except LexusAURequestError as err:
+            except (LexusAURequestError, httpx.HTTPError) as err:
                 LOGGER.debug("Optional AU endpoint %s failed: %s", path, err)
 
         calls = [
@@ -129,9 +141,10 @@ class LexusAUBaseClient:
             optional("climate_settings", CLIMATE_SETTINGS_PATH, "route_no_brand"),
             optional("ac_reservation", AC_RESERVATION_PATH, "route"),
             optional("vehicle_health", VEHICLE_HEALTH_PATH, "regional"),
+            optional("health_report", VEHICLE_HEALTH_REPORT_PATH, "regional"),
         ]
         if vehicle.supports_ev_data:
-            calls.append(optional("electric_status", ELECTRIC_STATUS_PATH, "route"))
+            calls.append(self._optional_electric_status(extras))
         await asyncio.gather(*calls)
         merged = route_status
         for key in ("telemetry", "electric_status", "engine_status"):
@@ -143,7 +156,71 @@ class LexusAUBaseClient:
             ac_reservations=extras.get("ac_reservation"),
             electric_status=extras.get("electric_status"),
             vehicle_health=extras.get("vehicle_health"),
+            health_report=(
+                LexusAUHealthReport.from_payload(extras["health_report"])
+                if "health_report" in extras
+                else None
+            ),
         )
+
+    async def _optional_electric_status(
+        self, extras: dict[str, dict[str, Any]]
+    ) -> None:
+        try:
+            response = await self.async_get_realtime_electric_status()
+        except (LexusAURequestError, httpx.HTTPError) as err:
+            LOGGER.warning(
+                "EV realtime status request failed; using standard electric status: %s",
+                err,
+            )
+            try:
+                response = await self._async_api_request(
+                    "GET", ELECTRIC_STATUS_PATH, profile="route"
+                )
+            except (LexusAURequestError, httpx.HTTPError) as fallback_err:
+                LOGGER.debug(
+                    "Optional AU endpoint %s failed: %s",
+                    ELECTRIC_STATUS_PATH,
+                    fallback_err,
+                )
+                return
+        extras["electric_status"] = response
+
+    async def async_get_realtime_electric_status(self) -> dict[str, Any]:
+        """Request fresh EV data and poll until the vehicle completes its update."""
+        response = await self._async_api_request(
+            "POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime"
+        )
+        request_no = _payload_section(response).get("appRequestNo")
+        if not isinstance(request_no, str) or not request_no:
+            raise LexusAUProtocolError(
+                "EV realtime status request returned no appRequestNo"
+            )
+
+        status_path = (
+            f"{ELECTRIC_STATUS_PATH}?"
+            f"{urlencode({'realtime-status': request_no})}"
+        )
+        for attempt in range(_REALTIME_STATUS_POLL_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(_REALTIME_STATUS_POLL_INTERVAL_SECONDS)
+            response = await self._async_api_request(
+                "GET", status_path, profile="route"
+            )
+            result = _payload_section(response).get("realtimeStatusResult")
+            if not isinstance(result, dict):
+                raise LexusAUProtocolError(
+                    "EV realtime status response has no realtimeStatusResult"
+                )
+            status = result.get("status")
+            if status == 0:
+                return response
+            if status != 9:
+                raise LexusAUProtocolError(
+                    f"EV realtime status returned unexpected status: {status!r}"
+                )
+
+        raise LexusAURequestError("EV realtime status request did not complete")
 
     async def async_get_vehicle_overview(self) -> LexusAUVehicleOverview:
         vin = self._require_vin()
@@ -161,14 +238,18 @@ class LexusAUBaseClient:
     async def async_refresh_remote_status(self) -> dict[str, Any]:
         return await self._async_api_request(
             "POST", REMOTE_REFRESH_PATH, profile="route",
-            json_body={"guid": self._require_token().subject, "vin": self._require_vin()},
+            json_body={"autoFixPopup": False},
         )
 
     async def async_lock_doors(self) -> dict[str, Any]:
-        return await self.async_send_remote_command(COMMAND_DOOR_LOCK, value=COMMAND_VALUE_ON)
+        return await self.async_send_remote_command(
+            COMMAND_DOOR_LOCK, auto_fix_popup=False
+        )
 
     async def async_unlock_doors(self) -> dict[str, Any]:
-        return await self.async_send_remote_command(COMMAND_DOOR_UNLOCK, value=COMMAND_VALUE_OFF)
+        return await self.async_send_remote_command(
+            COMMAND_DOOR_UNLOCK, auto_fix_popup=False
+        )
 
     async def async_start_engine_inferred(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_ENGINE_START, value=COMMAND_VALUE_ON)
@@ -212,9 +293,16 @@ class LexusAUBaseClient:
         return {"on": on_response, "off": off_response}
 
     async def async_send_remote_command(
-        self, command: str, *, value: int | None = None
+        self,
+        command: str,
+        *,
+        value: int | None = None,
+        auto_fix_popup: bool | None = None,
     ) -> dict[str, Any]:
-        body: dict[str, Any] = {"command": command}
+        body: dict[str, Any] = {}
+        if auto_fix_popup is not None:
+            body["autoFixPopup"] = auto_fix_popup
+        body["command"] = command
         if value is not None:
             body["value"] = value
         return await self._async_api_request(
@@ -306,10 +394,13 @@ class LexusAUBaseClient:
         }
         if profile == "account":
             headers |= {"GUID": token.subject, "X-BRAND": BRAND}
-        elif profile in {"route", "route_no_brand"}:
+        elif profile in {"route", "route_no_brand", "realtime"}:
             headers |= {"VIN": self._require_vin(), "X-GENERATION": self._generation()}
-            if profile == "route":
+            if profile in {"route", "realtime"}:
                 headers["X-BRAND"] = BRAND
+            if profile == "realtime":
+                headers["device-id"] = self._device_id
+                headers["X-CORRELATION-ID"] = str(uuid4())
         elif profile == "regional":
             headers |= {
                 "VIN": self._require_vin(), "GENERATION": self._generation(),

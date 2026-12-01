@@ -21,6 +21,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lexus vehicle lock entities."""
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
+    if (
+        coordinator.data.vehicle.supports_remote_capability("dlockUnlockCapable")
+        is False
+    ):
+        return
     async_add_entities([LexusAUVehicleLock(coordinator)])
 
 
