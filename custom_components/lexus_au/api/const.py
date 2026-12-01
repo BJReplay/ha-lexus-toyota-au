@@ -1,7 +1,5 @@
-"""Protocol constants captured from the Lexus Australia Android app."""
+"""Protocol constants shared by the Toyota and Lexus Australia clients."""
 
-AUTH_BASE_URL = "https://login.lexusdriverslogin.com.au"
-OPENIDM_BASE_URL = "https://login.lexusdriverslogin.com.au"
 API_BASE_URL = "https://onecdn.telematicsct.com.au"
 
 AUTHENTICATE_PATH = "/json/realms/root/realms/tmca/authenticate?authIndexType=service&authIndexValue=signin_2.0"
@@ -39,8 +37,6 @@ LOCALE = "en-AU"
 DEVICE_TIMEZONE = "AEST"
 DEVICE_TYPE = "android"
 DEVICE_MODEL = "Home Assistant"
-APP_LABEL = "com.au.lexus.oneapp"
-BRAND = "L"
 CHANNEL = "ONEAPP"
 X_API_KEY = "j5YG2eT7pQ1Qx50UfcdYroPvhpEpyF8D9XUYoHe0"
 

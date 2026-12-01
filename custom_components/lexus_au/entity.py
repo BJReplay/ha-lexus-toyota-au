@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceInfo  # type: ignore
 from homeassistant.helpers.update_coordinator import CoordinatorEntity  # type: ignore
 
-from .const import DOMAIN, MANUFACTURER
+from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
 
 
@@ -25,7 +25,7 @@ class LexusAUEntity(CoordinatorEntity[LexusAUCoordinator]):
         snapshot = self.coordinator.data
         return DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.client.vin)},
-            manufacturer=MANUFACTURER,
+            manufacturer=self.coordinator.client.brand_name,
             model=snapshot.vehicle.model_name,
             name=snapshot.vehicle.display_name,
             serial_number=self.coordinator.client.vin,

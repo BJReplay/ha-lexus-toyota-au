@@ -7,7 +7,8 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD  # type: ignore
 from homeassistant.core import HomeAssistant  # type: ignore
 
 from .api import LexusAUClient
-from .const import CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
+from .api.brands import BRAND_LEXUS, DEFAULT_BRAND
+from .const import CONF_BRAND, CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
 from .coordinator import LexusAUCoordinator
 from .token_storage import restore_token
 
@@ -20,6 +21,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
         password=entry.data[CONF_PASSWORD],
         vin=entry.data[CONF_VIN],
         device_id=entry.data[CONF_DEVICE_ID],
+        brand=entry.data.get(CONF_BRAND, DEFAULT_BRAND),
     )
     restore_token(client, entry.data.get(CONF_TOKEN))
     coordinator = LexusAUCoordinator(hass, entry, client)
@@ -41,3 +43,23 @@ async def async_unload_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> 
     if not hass.data[DOMAIN]:
         hass.data.pop(DOMAIN)
     return unload_ok
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool:
+    """Add the Lexus brand to entries created before brand selection."""
+    from .config_flow import LexusAUConfigFlow
+
+    if entry.version >= LexusAUConfigFlow.VERSION:
+        return True
+
+    data = {**entry.data, CONF_BRAND: entry.data.get(CONF_BRAND, BRAND_LEXUS)}
+    unique_id = entry.unique_id
+    if unique_id and not unique_id.startswith(f"{data[CONF_BRAND]}::"):
+        unique_id = f"{data[CONF_BRAND]}::{unique_id}"
+    hass.config_entries.async_update_entry(
+        entry,
+        data=data,
+        unique_id=unique_id,
+        version=LexusAUConfigFlow.VERSION,
+    )
+    return True

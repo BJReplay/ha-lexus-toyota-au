@@ -36,9 +36,12 @@ except ModuleNotFoundError:
     sys.modules["httpx2"] = httpx2_stub
 
 _client_module = importlib.import_module("custom_components.lexus_au.api.client")
+_brands_module = importlib.import_module("custom_components.lexus_au.api.brands")
+_auth_module = importlib.import_module("custom_components.lexus_au.api.auth")
 LexusAUBaseClient = _client_module.LexusAUBaseClient
 LexusAUProtocolError = _client_module.LexusAUProtocolError
 LexusAURequestError = _client_module.LexusAURequestError
+get_brand_profile = _brands_module.get_brand_profile
 
 
 class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
@@ -48,8 +51,105 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client._vin = "TESTVIN"
         client._vehicle_overview = SimpleNamespace(generation="21MM", region="AU")
         client._token = SimpleNamespace(access_token="access-token", subject="account-guid")
+        client._brand_profile = get_brand_profile("lexus")
         client._async_api_request = AsyncMock(return_value={})
         return client
+
+    async def test_brand_profiles_select_auth_hosts_and_api_headers(self) -> None:
+        expected = (
+            ("lexus", "https://login.lexusdriverslogin.com.au", "L"),
+            ("toyota", "https://login.toyotadriverslogin.com.au", "T"),
+        )
+        for brand, auth_host, header_value in expected:
+            with self.subTest(brand=brand):
+                client = self.create_client()
+                client._brand_profile = get_brand_profile(brand)
+                self.assertEqual(client._brand_profile.auth_base_url, auth_host)
+                headers = client._api_headers("route")
+                self.assertEqual(headers["X-APPBRAND"], header_value)
+                self.assertEqual(headers["X-BRAND"], header_value)
+
+    async def test_password_check_uses_brand_specific_host(self) -> None:
+        expected = (
+            ("lexus", "https://login.lexusdriverslogin.com.au"),
+            ("toyota", "https://openidm.toyotadriverslogin.com.au"),
+        )
+        for brand, host in expected:
+            with self.subTest(brand=brand):
+                client = self.create_client()
+                client._brand_profile = get_brand_profile(brand)
+                client._http = SimpleNamespace(
+                    post=AsyncMock(return_value=SimpleNamespace(status_code=200))
+                )
+
+                with patch.object(
+                    _client_module.httpx,
+                    "codes",
+                    SimpleNamespace(OK=200),
+                    create=True,
+                ):
+                    await client._async_password_check("access-token")
+
+                self.assertEqual(
+                    client._http.post.call_args.args[0],
+                    f"{host}/openidm/endpoint/passwordService?_action=checkPassword",
+                )
+
+    async def test_forgerock_requests_use_brand_specific_host(self) -> None:
+        expected = (
+            ("lexus", "https://login.lexusdriverslogin.com.au"),
+            ("toyota", "https://login.toyotadriverslogin.com.au"),
+        )
+        for brand, host in expected:
+            with self.subTest(brand=brand):
+                client = object.__new__(_auth_module.LexusAUClient)
+                client._brand_profile = get_brand_profile(brand)
+                client._auth_state = None
+                client._pending_otp = None
+                client._http = SimpleNamespace(
+                    post=AsyncMock()
+                )
+                with patch.object(
+                    _client_module.httpx,
+                    "codes",
+                    SimpleNamespace(OK=200, FOUND=302, SEE_OTHER=303),
+                    create=True,
+                ):
+                    client._http.post.return_value = SimpleNamespace(
+                        status_code=200, json=lambda: {"tokenId": "token-id"}
+                    )
+                    token_id = await client._async_perform_callback_authentication()
+                    self.assertEqual(token_id, "token-id")
+                    self.assertEqual(
+                        client._http.post.call_args.args[0],
+                        f"{host}/json/realms/root/realms/tmca/authenticate?authIndexType=service&authIndexValue=signin_2.0",
+                    )
+
+                    client._http.post.reset_mock(return_value=True)
+                    client._http.post.return_value = SimpleNamespace(
+                        status_code=302,
+                        headers={"location": "com.toyota.oneapp:/oauth2Callback?code=auth-code"},
+                    )
+                    code = await client._async_perform_callback_authorization("token-id", "challenge")
+                    self.assertEqual(code, "auth-code")
+                    self.assertTrue(
+                        client._http.post.call_args.args[0].startswith(
+                            f"{host}/oauth2/realms/root/realms/tmca/authorize?"
+                        )
+                    )
+
+                    client._http.post.return_value = SimpleNamespace(
+                        status_code=200,
+                        json=lambda: {"access_token": "access-token"},
+                    )
+                    payload = await client._async_perform_obtain_access_token(
+                        "auth-code", "verifier"
+                    )
+                    self.assertEqual(payload, {"access_token": "access-token"})
+                    self.assertEqual(
+                        client._http.post.call_args.args[0],
+                        f"{host}/oauth2/realms/root/realms/tmca/access_token",
+                    )
 
     async def test_lock_and_unlock_use_captured_route_payloads(self) -> None:
         expected = (

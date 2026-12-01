@@ -21,7 +21,6 @@ from .client import (
 from .const import (
     ACCESS_TOKEN_PATH,
     AUTH_API_VERSION,
-    AUTH_BASE_URL,
     AUTH_USER_AGENT,
     AUTHENTICATE_PATH,
     AUTHORIZE_PATH,
@@ -102,13 +101,13 @@ class LexusAUClient(LexusAUBaseClient):
                     if "callbacks" in payload:
                         self._populate_callbacks(payload)
                     response = await self._http.post(
-                        f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
+                        f"{self._brand_profile.auth_base_url}{AUTHENTICATE_PATH}",
                         headers=self._forgerock_headers(),
                         json=payload,
                     )
                 else:
                     response = await self._http.post(
-                        f"{AUTH_BASE_URL}{AUTHENTICATE_PATH}",
+                        f"{self._brand_profile.auth_base_url}{AUTHENTICATE_PATH}",
                         headers=self._forgerock_headers(),
                         content="",
                     )
@@ -159,7 +158,9 @@ class LexusAUClient(LexusAUBaseClient):
             ]
         )
         response = await self._http.post(
-            f"{AUTH_BASE_URL}{AUTHORIZE_PATH}?{query}", headers=self._oauth_authorize_headers(token_id), content=body
+            f"{self._brand_profile.auth_base_url}{AUTHORIZE_PATH}?{query}",
+            headers=self._oauth_authorize_headers(token_id),
+            content=body,
         )
         if response.status_code not in {httpx.codes.FOUND, httpx.codes.SEE_OTHER}:
             raise LexusAUAuthError(f"Authorization step failed with HTTP {response.status_code}")
@@ -181,7 +182,11 @@ class LexusAUClient(LexusAUBaseClient):
                 "code_verifier": code_verifier,
             }
         )
-        response = await self._http.post(f"{AUTH_BASE_URL}{ACCESS_TOKEN_PATH}", headers=self._oauth_token_headers(), content=body)
+        response = await self._http.post(
+            f"{self._brand_profile.auth_base_url}{ACCESS_TOKEN_PATH}",
+            headers=self._oauth_token_headers(),
+            content=body,
+        )
         return _expect_json_response(response, "token exchange")
 
     def _auth_headers(self, content_type: str) -> dict[str, str]:
