@@ -43,6 +43,8 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         self.entry = entry
         self.client = client
         self._command_confirmation_task: asyncio.Task | None = None
+        self._post_setup_refresh_task: asyncio.Task | None = None
+        self._initial_refresh_complete = False
         self._base_refresh_interval_seconds = entry.options.get(
             CONF_REFRESH_INTERVAL_SECONDS,
             DEFAULT_REFRESH_INTERVAL_SECONDS,
@@ -63,7 +65,9 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     async def _async_update_data(self) -> LexusAUSnapshot:
         """Fetch the latest vehicle snapshot."""
         try:
-            snapshot = await self.client.async_get_snapshot()
+            snapshot = await self.client.async_get_snapshot(
+                use_realtime_electric_status=self._initial_refresh_complete,
+            )
         except LexusAUAuthError as err:
             self._apply_next_background_poll(success=False)
             raise ConfigEntryAuthFailed from err
@@ -71,8 +75,27 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
             self._apply_next_background_poll(success=False)
             raise UpdateFailed(str(err)) from err
         else:
+            self._initial_refresh_complete = True
             self._apply_next_background_poll(success=True)
             return snapshot
+
+    def schedule_post_setup_refresh(self) -> None:
+        """Fetch fresh EV data after the initial entities have been created."""
+        if (
+            self.data is None
+            or not self.data.vehicle.supports_ev_data
+            or self._post_setup_refresh_task is not None
+        ):
+            return
+        self._post_setup_refresh_task = self.hass.async_create_task(
+            self._async_post_setup_refresh()
+        )
+
+    async def _async_post_setup_refresh(self) -> None:
+        try:
+            await self.async_request_refresh()
+        finally:
+            self._post_setup_refresh_task = None
 
     async def async_refresh_vehicle(self) -> None:
         """Request a fresh upload from the vehicle, then refresh coordinator data."""
@@ -86,6 +109,14 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     async def async_shutdown(self) -> None:
         """Cancel outstanding background work."""
         await self._async_cancel_command_confirmation_task()
+        task = self._post_setup_refresh_task
+        if task is not None:
+            self._post_setup_refresh_task = None
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     async def async_lock_doors(self) -> None:
         """Lock the vehicle and confirm the updated state."""

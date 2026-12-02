@@ -123,6 +123,11 @@ class LexusAUBaseClient:
             return await self.async_get_vehicles()
         return (await self.async_get_snapshot()).status
 
+    async def async_test_selected_vehicle(self) -> None:
+        """Validate the selected vehicle without fetching optional status data."""
+        self._require_selected_vehicle()
+        await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
+
     async def async_get_vehicles(self) -> list[LexusAUVehicleOverview]:
         payload = await self._async_api_request("GET", VEHICLE_GUID_PATH, profile="common")
         return LexusAUVehicleOverview.list_from_guid_payload(payload)
@@ -131,7 +136,11 @@ class LexusAUBaseClient:
         self._vin = vehicle.vin.upper()
         self._vehicle_overview = vehicle
 
-    async def async_get_snapshot(self) -> LexusAUSnapshot:
+    async def async_get_snapshot(
+        self,
+        *,
+        use_realtime_electric_status: bool = True,
+    ) -> LexusAUSnapshot:
         if self._vehicle_overview is None and self._vin is not None:
             await self.async_get_vehicle_overview()
         self._require_selected_vehicle()
@@ -155,7 +164,12 @@ class LexusAUBaseClient:
             optional("health_report", VEHICLE_HEALTH_REPORT_PATH, "regional"),
         ]
         if vehicle.supports_ev_data:
-            calls.append(self._optional_electric_status(extras))
+            calls.append(
+                self._optional_electric_status(
+                    extras,
+                    use_realtime=use_realtime_electric_status,
+                )
+            )
         await asyncio.gather(*calls)
         merged = route_status
         for key in ("telemetry", "electric_status", "engine_status"):
@@ -176,21 +190,33 @@ class LexusAUBaseClient:
             health_report=(LexusAUHealthReport.from_payload(extras["health_report"]) if "health_report" in extras else None),
         )
 
-    async def _optional_electric_status(self, extras: dict[str, dict[str, Any]]) -> None:
-        try:
-            response = await self.async_get_realtime_electric_status()
-        except (LexusAURequestError, httpx.HTTPError) as err:
-            LOGGER.warning(
-                "EV realtime status request failed; using standard electric status: %s",
-                err,
-            )
+    async def _optional_electric_status(
+        self,
+        extras: dict[str, dict[str, Any]],
+        *,
+        use_realtime: bool = True,
+    ) -> None:
+        response: dict[str, Any] | None = None
+        if use_realtime:
             try:
-                response = await self._async_api_request("GET", ELECTRIC_STATUS_PATH, profile="route")
-            except (LexusAURequestError, httpx.HTTPError) as fallback_err:
+                response = await self.async_get_realtime_electric_status()
+            except (LexusAURequestError, httpx.HTTPError) as err:
+                LOGGER.warning(
+                    "EV realtime status request failed; using standard electric status: %s",
+                    err,
+                )
+        if response is None:
+            try:
+                response = await self._async_api_request(
+                    "GET",
+                    ELECTRIC_STATUS_PATH,
+                    profile="route",
+                )
+            except (LexusAURequestError, httpx.HTTPError) as err:
                 LOGGER.debug(
                     "Optional AU endpoint %s failed: %s",
                     ELECTRIC_STATUS_PATH,
-                    fallback_err,
+                    err,
                 )
                 return
         negative_fields = _negative_electric_status_fields(response)
