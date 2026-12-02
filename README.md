@@ -11,6 +11,8 @@
 
 [![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
+
 This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
@@ -29,7 +31,7 @@ flowchart LR
 
 ## What this repo does
 
-- Adds a Lexus / Toyota Connected AU integration to Home Assistant through `custom_components/lexus_au`.
+- Adds a Lexus / Toyota Connected AU integration to Home Assistant through `custom_components/lexus_toyota_au`.
 - Exposes remote actions for day-to-day convenience, not just raw API experiments.
 - Surfaces live vehicle state for dashboards and automations.
 - Makes vehicle data part of normal Home Assistant history, so trends like tire pressure drift over time become visible.
@@ -67,7 +69,7 @@ HACS is the recommended path.
 1. Open HACS in Home Assistant.
 2. Go to `Integrations`.
 3. Open the menu in the top-right corner, then choose `Custom repositories`.
-4. Add `https://github.com/Kyry11/lex-ass` as a repository of type `Integration`.
+4. Add `https://github.com/BJReplay/ha-lexus-toyota-au` as a repository of type `Integration`.
 5. Install `Lexus / Toyota Connected AU`.
 6. Restart Home Assistant.
 7. Go to `Settings -> Devices & Services -> Add Integration`.
@@ -84,10 +86,10 @@ After setup, start with:
 
 ## Manual install
 
-If you prefer not to use HACS, copy `custom_components/lexus_au` into your Home Assistant config directory under:
+If you prefer not to use HACS, copy `custom_components/lexus_toyota_au` into your Home Assistant config directory under:
 
 ```text
-custom_components/lexus_au
+custom_components/lexus_toyota_au
 ```
 
 Then restart Home Assistant and add `Lexus / Toyota Connected AU` from `Settings -> Devices & Services`.
@@ -104,9 +106,8 @@ This repository intentionally does not publish certain app-level secrets or keys
 ## Notes for contributors
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
-- AU-specific findings, protocol notes, and implementation history live in [`docs/`](docs/).
-- The staged plan for exposing EV range and charging data is in [`docs/ev-charging-data-plan.md`](docs/ev-charging-data-plan.md).
-- If you can confirm or refine the current trial actions on additional Lexus AU models, issues and pull requests are useful.
+- If you can confirm or refine the current trial actions on additional Lexus or Toyota AU models, issues and pull requests are useful.
+- This is an AU only integration - the underlying end points are AU only, and differ from North America and Europe in authentication, end points, and API.
 
 ## Legal and safety
 
@@ -114,6 +115,16 @@ This repository intentionally does not publish certain app-level secrets or keys
 - Lexus names, marks, connected-service software, and related intellectual property belong to their respective owners.
 - Toyota names, marks, connected-service software, and related intellectual property belong to their respective owners.
 - Home Assistant names, marks, software, and related intellectual property belong to their respective owners.
-- The Lexus and Toyota and Home Assistant logos shown in this README are displayed for identification only; all underlying trademarks remain the property of their respective owners.
+- The Lexus and Toyota and Home Assistant logos shown in this README are displayed for identification only; all underlying trademarks remain the property of their respective owners, and have been sourced from logos identified as open source.
 - This integration can send real commands to a real vehicle. Use it carefully, test new automations in a safe environment, and assume remote-service behavior may change without notice.
 - This repository is provided as-is, without warranty of any kind, and the maintainers accept no liability for vehicle behavior, service changes, account issues, or third-party intellectual-property claims arising from use of this project.
+
+## Credits
+
+- Inspired by [Kyry11's](https://github.com/Kyry11) [first cut](https://github.com/kyry11/lex-ass) I knew it could be done.
+- I borrowed heavily from the leaders to make this multi-brand.
+  - Toyota EU references:
+    - https://github.com/pytoyoda/pytoyoda
+    - https://github.com/pytoyoda/ha_toyota
+  - Toyota NA reference:
+    - https://github.com/widewing/ha-toyota-na
