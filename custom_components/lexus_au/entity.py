@@ -28,5 +28,5 @@ class LexusAUEntity(CoordinatorEntity[LexusAUCoordinator]):
             manufacturer=self.coordinator.client.brand_name,
             model=snapshot.vehicle.model_name,
             name=snapshot.vehicle.display_name,
-            serial_number=self.coordinator.client.vin,
+            serial_number=snapshot.vehicle.redacted_vin,
         )

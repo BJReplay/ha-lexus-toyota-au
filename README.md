@@ -39,10 +39,11 @@ flowchart LR
 
 | Area | Available in the integration |
 | --- | --- |
-| Remote control | Refresh vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop (lock controls follow the vehicle's reported capability) |
+| Remote control | Refresh vehicle, wake vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop (lock controls follow the vehicle's reported capability) |
 | Trial actions | Lock boot, unlock boot, flash headlights, sound horn, buzzer warning |
 | Core status | Fuel level, petrol range, distance to next service, service due status, maintenance required, total range, odometer, trip A/B, caution count, last vehicle update |
-| EV/PHEV data | Electric range, range with climate control, EV battery level, and remaining charge time where reported |
+| EV/PHEV data | Interior temperature, electric range, range with climate control, EV battery level, remaining charge time, plug state, and raw charging status codes where reported |
+| Climate data | Current climate temperature setpoint where reported; climate controls are not exposed |
 | Location | Last known vehicle location as a Home Assistant `device_tracker`, plus location timestamp/name when available |
 | Vehicle openings | Front doors, rear doors, front windows, rear windows, boot, bonnet, moonroof |
 | Tire data | Front left, front right, rear left, rear right, and spare tire pressure where reported |

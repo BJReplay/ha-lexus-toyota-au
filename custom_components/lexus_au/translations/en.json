@@ -54,6 +54,9 @@
       "refresh_vehicle": {
         "name": "Refresh vehicle"
       },
+      "wake_vehicle": {
+        "name": "Wake vehicle"
+      },
       "lock_doors": {
         "name": "Lock doors"
       },
@@ -148,6 +151,12 @@
       "last_location_update": {
         "name": "Last location update"
       },
+      "climate_temperature_setpoint": {
+        "name": "Climate temperature setpoint"
+      },
+      "interior_temperature": {
+        "name": "Interior temperature"
+      },
       "location_name": {
         "name": "Location name"
       },
@@ -168,6 +177,18 @@
       },
       "remaining_charge_time": {
         "name": "Remaining charge time"
+      },
+      "plug_status": {
+        "name": "Plug status code"
+      },
+      "plug_status_state": {
+        "name": "Plug status"
+      },
+      "plug_in_history": {
+        "name": "Plug-in history code"
+      },
+      "connector_status": {
+        "name": "Connector status code"
       },
       "distance_to_empty": {
         "name": "Fuel range"

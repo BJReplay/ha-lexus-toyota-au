@@ -12,7 +12,11 @@ from homeassistant.components.sensor import (  # type: ignore
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry  # type: ignore
-from homeassistant.const import PERCENTAGE, UnitOfTime  # type: ignore
+from homeassistant.const import (  # type: ignore
+    PERCENTAGE,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant  # type: ignore
 from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
@@ -27,7 +31,7 @@ class LexusAUSensorDescription(SensorEntityDescription):
 
     value_attr: str
     unit_attr: str | None = None
-    source: Literal["status", "health_report"] = "status"
+    source: Literal["status", "health_report", "climate_settings"] = "status"
 
 
 SENSORS: tuple[LexusAUSensorDescription, ...] = (
@@ -42,6 +46,15 @@ SENSORS: tuple[LexusAUSensorDescription, ...] = (
         translation_key="last_location_update",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_attr="location_updated_at",
+    ),
+    LexusAUSensorDescription(
+        key="climate_temperature_setpoint",
+        translation_key="climate_temperature_setpoint",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        icon="mdi:thermostat",
+        value_attr="temperature",
+        unit_attr="temperature_unit",
+        source="climate_settings",
     ),
     LexusAUSensorDescription(
         key="location_name",
@@ -163,6 +176,15 @@ SENSORS: tuple[LexusAUSensorDescription, ...] = (
 
 EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
     LexusAUSensorDescription(
+        key="interior_temperature",
+        translation_key="interior_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        icon="mdi:thermometer",
+        value_attr="interior_temperature",
+    ),
+    LexusAUSensorDescription(
         key="total_range",
         translation_key="total_range",
         device_class=SensorDeviceClass.DISTANCE,
@@ -206,6 +228,37 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         value_attr="remaining_charge_time_minutes",
     ),
+    LexusAUSensorDescription(
+        key="plug_status",
+        translation_key="plug_status",
+        icon="mdi:ev-plug-type2",
+        value_attr="plug_status",
+    ),
+    LexusAUSensorDescription(
+        key="plug_status_state",
+        translation_key="plug_status_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=[
+            "Unplugged",
+            "Plugged in and charging",
+            "Plugged in, charging complete",
+            "Unknown",
+        ],
+        icon="mdi:ev-plug-type2",
+        value_attr="plug_status_state",
+    ),
+    LexusAUSensorDescription(
+        key="plug_in_history",
+        translation_key="plug_in_history",
+        icon="mdi:history",
+        value_attr="plug_in_history",
+    ),
+    LexusAUSensorDescription(
+        key="connector_status",
+        translation_key="connector_status",
+        icon="mdi:power-plug",
+        value_attr="connector_status",
+    ),
 )
 
 
@@ -240,6 +293,9 @@ class LexusAUSensor(LexusAUEntity, SensorEntity):
         if self.entity_description.source == "health_report":
             report = self.coordinator.data.health_report
             return getattr(report, self.entity_description.value_attr) if report else None
+        if self.entity_description.source == "climate_settings":
+            settings = self.coordinator.data.climate_settings
+            return getattr(settings, self.entity_description.value_attr) if settings else None
         return getattr(self.coordinator.data.status, self.entity_description.value_attr)
 
     @property
@@ -247,4 +303,7 @@ class LexusAUSensor(LexusAUEntity, SensorEntity):
         """Return a dynamic unit when the payload provides one."""
         if self.entity_description.unit_attr is None:
             return super().native_unit_of_measurement
+        if self.entity_description.source == "climate_settings":
+            settings = self.coordinator.data.climate_settings
+            return getattr(settings, self.entity_description.unit_attr) if settings else None
         return getattr(self.coordinator.data.status, self.entity_description.unit_attr)

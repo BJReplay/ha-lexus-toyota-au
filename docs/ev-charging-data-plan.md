@@ -12,7 +12,7 @@ The client already requests `/oneapi/v3/electric/status` for vehicles marked as 
 - an electric range unit from `evDistanceUnit`
 - remaining charging time from `remainingChargeTime`
 
-EV-capable vehicles now get sensors for total range, electric range, range with climate control, battery level, and remaining charge time. The existing `distance_to_empty` value comes from `distanceToEmpty` or `rage`; the user's current sensor reads 521 km, matching the app's petrol-range breakdown, so it is labelled Petrol range. Charging state, plug connection, charge power, and charge target are not yet normalized or exposed.
+EV-capable vehicles now get sensors for interior temperature, total range, electric range, range with climate control, battery level, remaining charge time, a decoded plug state for observed codes, and raw `plugStatus`, `plugInHistory`, and `connectorStatus` codes. The observed `plugStatus` codes map 12 to unplugged, 40 to plugged in and charging, and 45 to plugged in with charging complete; other values remain `Unknown` in the enum sensor while the raw code stays available. At 45, the completed realtime response also reported 100% battery, `remainingChargeTime=65535` (unavailable), and `connectorStatus=5`, matching the user's plugged-in, finished-charging observation. The app-reported 1 hour 20 minute estimate matched API `remainingChargeTime=80`, confirming minutes for the observed vehicle. The current interior-temperature reading comes from `remoteHvacInfo.temperaturelevel`; the separate `climate_settings.temperature` value is the HVAC setpoint. The existing `distance_to_empty` value comes from `distanceToEmpty` or `rage`; the user's current sensor reads 521 km, matching the app's petrol-range breakdown, so it is labelled Petrol range. Charging power and charge target are not yet normalized or exposed.
 
 Total range is derived when the vehicle reports petrol and EV ranges with compatible units, so a partially reported range is not presented as total. If petrol range is absent, the EV range is used as total.
 
@@ -60,14 +60,18 @@ For vehicles with confirmed support, the integration now adds sensors for:
 - Electric range with climate control, when reported
 - Battery level
 - Remaining charge time, when reported
+- Plug state plus raw plug, plug-in history, and connector status codes; unmapped plug statuses remain `Unknown`
+- Cabin temperature and climate setpoint, when their respective read endpoints report them
 
 Use Home Assistant distance, percentage, and duration device classes and compatible units where the API supplies enough information. Preserve the API's unit rather than hardcoding kilometres from this one observation; the app's displayed unit appears regional, and Home Assistant can handle standard distance units. Add a charging binary sensor only for a confirmed boolean state; use a sensor for a richer state or charge power. Keep EV-only entities absent for unsupported vehicles rather than creating permanently empty entities.
+
+The captured `POST /v1/remote/route/wake` has no request or response body and returns HTTP 200. It is exposed as an explicit Wake vehicle button; it does not automatically trigger a refresh because the vehicle wake is asynchronous. Use the existing Refresh vehicle button after the vehicle has had time to wake.
 
 ### 4. Validate before expanding
 
 Add fixture-based parser tests for BEV, PHEV, and non-EV payloads; missing optional fields; zero versus missing values; alternate supported units; and data split across the status and electric-status responses. Verify that optional endpoint failure does not break the core vehicle snapshot.
 
-Range, battery, and charge-time sensors are implemented. Add charge state, power, and charge target only as their payload contracts are confirmed. Keep polling cadence aligned with the existing coordinator and do not increase polling solely to make charging status appear more real-time without evidence that the backend supports it.
+Range, battery, and charge-time sensors are implemented. The plug-state enum covers the observed unplugged, charging, and plugged-in/charging-complete values. Plug-in history and connector status remain raw numeric codes. Add charge power and charge target only as their payload contracts are confirmed. Keep polling cadence aligned with the existing coordinator and do not increase polling solely to make charging status appear more real-time without evidence that the backend supports it.
 
 The captured `/oneapi/v2/telemetry` response also provides `nextService` as a distance value and unit; the integration exposes this as a distance-to-next-service sensor. This is not a service date. A date sensor should only be added after a captured Status/Health or service-history response confirms the corresponding date field.
 
