@@ -223,6 +223,14 @@ class LexusAUStatus:
             return "Plugged in, charging complete"
         return "Unknown" if self.plug_status is not None else None
 
+    @property
+    def connector_status_state(self) -> str | None:
+        if self.connector_status == 2:
+            return "Disconnected"
+        if self.connector_status == 5:
+            return "Connected"
+        return "Unknown" if self.connector_status is not None else None
+
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUStatus:
         data = _payload(payload)
@@ -230,7 +238,7 @@ class LexusAUStatus:
         doors = _door_states(data)
         trip_a = _trip(data, "Trip A", "tripA")
         trip_b = _trip(data, "Trip B", "tripB")
-        remaining = _int(data, "remainingChargeTime")
+        remaining = _nonnegative_int(data, "remainingChargeTime")
         ev_range, ev_range_value_unit = _number(data, "evTravelableDistance", "evDistance")
         if remaining is not None and remaining > 1440:
             remaining = None
@@ -274,9 +282,9 @@ class LexusAUStatus:
             ev_range_with_climate=_number(data, "evDistanceAC")[0],
             ev_range_unit=_string(data, "evDistanceUnit") or ev_range_value_unit,
             remaining_charge_time_minutes=remaining,
-            plug_status=_int(data, "plugStatus"),
-            plug_in_history=_int(data, "plugInHistory"),
-            connector_status=_int(data, "connectorStatus"),
+            plug_status=_nonnegative_int(data, "plugStatus"),
+            plug_in_history=_nonnegative_int(data, "plugInHistory"),
+            connector_status=_nonnegative_int(data, "connectorStatus"),
             all_doors_locked=_all_locked(doors),
             driver_door_locked=(doors.get("driver_side_door") or LexusAUDoorState()).locked,
             hazards_on=_hazards(data),
@@ -367,6 +375,11 @@ def _number(data: dict[str, Any], *keys: str) -> tuple[float | None, str | None]
 def _int(data: dict[str, Any], key: str) -> int | None:
     value = _number(data, key)[0]
     return int(value) if value is not None else None
+
+
+def _nonnegative_int(data: dict[str, Any], key: str) -> int | None:
+    value = _int(data, key)
+    return value if value is not None and value >= 0 else None
 
 
 def _timestamp(data: dict[str, Any], *keys: str) -> datetime | None:

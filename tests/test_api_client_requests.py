@@ -278,6 +278,63 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))  # type: ignore
         self.assertEqual(request.kwargs["profile"], "route")  # type: ignore
 
+    async def test_negative_electric_status_values_discard_response(self) -> None:
+        fields = (
+            "plugStatus",
+            "connectorStatus",
+            "plugInHistory",
+            "remainingChargeTime",
+        )
+
+        for field in fields:
+            with self.subTest(field=field):
+                client = self.create_client()
+                client.async_get_realtime_electric_status = AsyncMock(
+                    return_value={
+                        "payload": {
+                            "vehicleInfo": {
+                                "chargeInfo": {
+                                    "plugStatus": 40,
+                                    "connectorStatus": 5,
+                                    "plugInHistory": 32,
+                                    "remainingChargeTime": 10,
+                                    field: -1,
+                                }
+                            }
+                        }
+                    }
+                )
+                extras = {}
+
+                await client._optional_electric_status(extras)
+
+                self.assertEqual(extras, {})
+
+    async def test_negative_fallback_electric_status_is_discarded(self) -> None:
+        client = self.create_client()
+        client.async_get_realtime_electric_status = AsyncMock(
+            side_effect=LexusAURequestError("realtime request failed")
+        )
+        client._async_api_request = AsyncMock(
+            return_value={
+                "payload": {
+                    "vehicleInfo": {
+                        "chargeInfo": {
+                            "plugStatus": 12,
+                            "connectorStatus": 2,
+                            "plugInHistory": -1,
+                            "remainingChargeTime": 65535,
+                        }
+                    }
+                }
+            }
+        )
+        extras = {}
+
+        await client._optional_electric_status(extras)
+
+        self.assertEqual(extras, {})
+
 
 if __name__ == "__main__":
     unittest.main()
