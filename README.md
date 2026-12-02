@@ -9,7 +9,7 @@
 
 **Lexus app is clunky, has promotional context and is slow to log into. Home Assistant is super flexible.**
 
-[![GitHub repository](https://img.shields.io/badge/GitHub-Kyry11%2Flex--ass-181717?style=for-the-badge&logo=github)](https://github.com/Kyry11/lex-ass) [![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
+[![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 
 This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, automations, and history views such as tracking state changes over time.
 
