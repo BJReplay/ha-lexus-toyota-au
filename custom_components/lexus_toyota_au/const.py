@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.const import Platform  # type: ignore
 
-DOMAIN = "lexus_au"
+DOMAIN = "lexus_toyota_au"
 NAME = "Lexus / Toyota Connected AU"
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
