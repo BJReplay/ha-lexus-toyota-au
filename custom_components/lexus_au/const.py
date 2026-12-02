@@ -1,12 +1,11 @@
-"""Constants for the Lexus Connected AU integration."""
+"""Constants for the Toyota and Lexus Connected AU integration."""
 
 from __future__ import annotations
 
 from homeassistant.const import Platform  # type: ignore
 
 DOMAIN = "lexus_au"
-NAME = "Lexus Connected AU"
-MANUFACTURER = "Lexus"
+NAME = "Lexus / Toyota Connected AU"
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
@@ -17,6 +16,7 @@ PLATFORMS: list[Platform] = [
 ]
 
 CONF_DEVICE_ID = "device_id"
+CONF_BRAND = "brand"
 CONF_REFRESH_INTERVAL_SECONDS = "refresh_interval_seconds"
 CONF_TOKEN = "token"
 CONF_VIN = "vin"

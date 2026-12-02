@@ -1,25 +1,26 @@
 {
-  "title": "Lexus Connected AU",
+  "title": "Lexus / Toyota Connected AU",
   "config": {
     "step": {
       "user": {
-        "title": "Connect Lexus account",
-        "description": "Enter your Lexus Connected AU account details. Vehicles will be discovered automatically.",
+        "title": "Connect vehicle account",
+        "description": "Choose Toyota or Lexus, then enter your connected-services account details. Vehicles will be discovered automatically.",
         "data": {
+          "brand": "Vehicle brand",
           "email": "Email",
           "password": "Password"
         }
       },
       "otp": {
-        "title": "Verify Lexus account",
-        "description": "Enter the one-time password sent by Lexus to complete authentication.",
+        "title": "Verify vehicle account",
+        "description": "Enter the one-time password sent by Toyota or Lexus to complete authentication.",
         "data": {
           "otp": "One-time password"
         }
       },
       "vehicle": {
         "title": "Select vehicle",
-        "description": "Select the Lexus vehicle to add.",
+        "description": "Select the vehicle to add.",
         "data": {
           "vin": "Vehicle"
         }
@@ -28,20 +29,20 @@
     "error": {
       "invalid_auth": "Authentication failed.",
       "invalid_otp": "The one-time password was rejected. Check the code and try again.",
-      "cannot_connect": "Unable to connect to Lexus Connected AU.",
+      "cannot_connect": "Unable to connect to Lexus / Toyota Connected AU.",
       "unknown": "Unexpected error."
     },
     "abort": {
       "reauth_successful": "Re-authentication successful.",
       "otp_session_expired": "The authentication session expired. Start again.",
       "vehicle_selection_expired": "The vehicle-selection session expired. Start again.",
-      "no_vehicles": "No Lexus vehicles were found for this account."
+      "no_vehicles": "No vehicles were found for this account."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Lexus Connected AU options",
+        "title": "Lexus / Toyota Connected AU options",
         "data": {
           "refresh_interval_seconds": "Refresh interval (seconds)"
         }

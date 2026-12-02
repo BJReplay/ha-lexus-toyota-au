@@ -11,6 +11,7 @@ from homeassistant import config_entries  # type: ignore
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD  # type: ignore
 
 from .api.auth import LexusAUClient
+from .api.brands import BRAND_PROFILES, DEFAULT_BRAND, get_brand_profile
 from .api.client import generate_device_id
 from .api.exceptions import (
     LexusAUAuthError,
@@ -20,6 +21,7 @@ from .api.exceptions import (
 )
 from .api.models import LexusAUVehicleOverview
 from .const import (
+    CONF_BRAND,
     CONF_DEVICE_ID,
     CONF_REFRESH_INTERVAL_SECONDS,
     CONF_TOKEN,
@@ -37,11 +39,12 @@ CONF_OTP = "otp"
 class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore
     """Configure an account, discover its vehicles, then bind one vehicle."""
 
-    VERSION = 3
+    VERSION = 4
 
     def __init__(self) -> None:
         self._reauth_entry: config_entries.ConfigEntry | None = None
         self._default_email = ""
+        self._default_brand = DEFAULT_BRAND
         self._auth_client: LexusAUClient | None = None
         self._pending_data: dict[str, Any] | None = None
         self._vehicles: dict[str, LexusAUVehicleOverview] = {}
@@ -50,8 +53,15 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip().lower()
+            brand = (
+                self._reauth_entry.data.get(CONF_BRAND, DEFAULT_BRAND)
+                if self._reauth_entry
+                else user_input[CONF_BRAND]
+            )
+            get_brand_profile(brand)
             device_id = self._reauth_entry.data.get(CONF_DEVICE_ID, generate_device_id()) if self._reauth_entry else generate_device_id()
             self._pending_data = {
+                CONF_BRAND: brand,
                 CONF_EMAIL: email,
                 CONF_PASSWORD: user_input[CONF_PASSWORD],
                 CONF_DEVICE_ID: device_id,
@@ -60,6 +70,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
                 username=email,
                 password=user_input[CONF_PASSWORD],
                 device_id=device_id,
+                brand=brand,
             )
             try:
                 vehicles = await self._auth_client.async_get_vehicles()
@@ -76,12 +87,14 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
                 return await self._async_handle_vehicles(vehicles)
             await self._async_close_auth_client()
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_EMAIL, default=self._default_email): str,
-                vol.Required(CONF_PASSWORD): str,
-            }
-        )
+        fields = {}
+        if not self._reauth_entry:
+            fields[vol.Required(CONF_BRAND, default=self._default_brand)] = vol.In(
+                {key: profile.name for key, profile in BRAND_PROFILES.items()}
+            )
+        fields[vol.Required(CONF_EMAIL, default=self._default_email)] = str
+        fields[vol.Required(CONF_PASSWORD)] = str
+        schema = vol.Schema(fields)
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_otp(self, user_input: dict[str, Any] | None = None) -> Any:
@@ -156,7 +169,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         assert self._auth_client is not None
         data = self._pending_data
         data[CONF_TOKEN] = export_token(self._auth_client)
-        unique_id = f"{data[CONF_EMAIL]}::{data[CONF_VIN]}"
+        unique_id = f"{data[CONF_BRAND]}::{data[CONF_EMAIL]}::{data[CONF_VIN]}"
         await self.async_set_unique_id(unique_id)
         await self._async_close_auth_client()
         if not self._reauth_entry:
@@ -186,6 +199,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> Any:
         self._reauth_entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         self._default_email = entry_data[CONF_EMAIL]
+        self._default_brand = entry_data.get(CONF_BRAND, DEFAULT_BRAND)
         return await self.async_step_user()
 
     @staticmethod

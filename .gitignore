@@ -6,6 +6,6 @@ __pycache__/
 .vscode
 .env
 .env.*
-
+.venv/
 /tmp/
 debug-experiments/

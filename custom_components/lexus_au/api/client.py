@@ -21,8 +21,6 @@ from .const import (
     ACCOUNT_PATH,
     API_BASE_URL,
     APP_VERSION,
-    AUTH_BASE_URL,
-    BRAND,
     CHANNEL,
     CLIENT_ID,
     CLIMATE_SETTINGS_PATH,
@@ -44,7 +42,6 @@ from .const import (
     ELECTRIC_REALTIME_STATUS_PATH,
     ELECTRIC_STATUS_PATH,
     LOCALE,
-    OPENIDM_BASE_URL,
     OS_NAME,
     OS_VERSION,
     PASSWORD_CHECK_PATH,
@@ -61,6 +58,7 @@ from .const import (
     VEHICLE_HEALTH_REPORT_PATH,
     X_API_KEY,
 )
+from .brands import DEFAULT_BRAND, get_brand_profile
 from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
 from .models import (
     LexusAUHealthReport,
@@ -83,11 +81,21 @@ HeaderProfile = Literal["common", "account", "route", "route_no_brand", "regiona
 class LexusAUBaseClient:
     """Base transport client. Authentication is implemented by auth.LexusAUClient."""
 
-    def __init__(self, *, username: str, password: str, device_id: str, vin: str | None = None, timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        username: str,
+        password: str,
+        device_id: str,
+        vin: str | None = None,
+        brand: str = DEFAULT_BRAND,
+        timeout: float = 30.0,
+    ) -> None:
         self._username = username
         self._password = password
         self._vin = vin.upper() if vin else None
         self._device_id = device_id
+        self._brand_profile = get_brand_profile(brand)
         self._timeout = timeout
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
         self._token: LexusAUToken | None = None
@@ -99,6 +107,10 @@ class LexusAUBaseClient:
     @property
     def device_id(self) -> str:
         return self._device_id
+
+    @property
+    def brand_name(self) -> str:
+        return self._brand_profile.name
 
     @property
     def vin(self) -> str:
@@ -304,7 +316,9 @@ class LexusAUBaseClient:
             }
         )
         response = await self._http.post(
-            f"{AUTH_BASE_URL}{ACCESS_TOKEN_PATH}", headers=self._auth_headers("application/x-www-form-urlencoded"), content=body
+            f"{self._brand_profile.auth_base_url}{ACCESS_TOKEN_PATH}",
+            headers=self._auth_headers("application/x-www-form-urlencoded"),
+            content=body,
         )
         if response.status_code != httpx.codes.OK:
             raise LexusAUAuthError(f"Refresh-token exchange failed with HTTP {response.status_code}")
@@ -323,7 +337,7 @@ class LexusAUBaseClient:
 
     async def _async_password_check(self, access_token: str) -> None:
         response = await self._http.post(
-            f"{OPENIDM_BASE_URL}{PASSWORD_CHECK_PATH}",
+            f"{self._brand_profile.openidm_base_url}{PASSWORD_CHECK_PATH}",
             headers={
                 "Authorization": access_token,
                 "X-Openidm-Password": "anonymous",
@@ -346,7 +360,12 @@ class LexusAUBaseClient:
         retry_on_auth_failure: bool = True,
     ) -> dict[str, Any]:
         await self.async_login()
-        response = await self._http.request(method, f"{API_BASE_URL}{path}", headers=self._api_headers(profile), json=json_body)
+        response = await self._http.request(
+            method,
+            f"{API_BASE_URL}{path}",
+            headers=self._api_headers(profile),
+            json=json_body,
+        )
         if response.status_code == httpx.codes.UNAUTHORIZED and retry_on_auth_failure:
             await self.async_login(force=True)
             return await self._async_api_request(method, path, profile=profile, json_body=json_body, retry_on_auth_failure=False)
@@ -367,7 +386,7 @@ class LexusAUBaseClient:
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
             "X-API-KEY": X_API_KEY,
-            "X-APPBRAND": BRAND,
+            "X-APPBRAND": self._brand_profile.app_brand_header,
             "X-APPVERSION": APP_VERSION,
             "X-CHANNEL": CHANNEL,
             "X-CORRELATIONID": str(uuid4()),
@@ -378,11 +397,11 @@ class LexusAUBaseClient:
             "X-OSVERSION": OS_VERSION,
         }
         if profile == "account":
-            headers |= {"GUID": token.subject, "X-BRAND": BRAND}
+            headers |= {"GUID": token.subject, "X-BRAND": self._brand_profile.brand_header}
         elif profile in {"route", "route_no_brand", "realtime"}:
             headers |= {"VIN": self._require_vin(), "X-GENERATION": self._generation()}
             if profile in {"route", "realtime"}:
-                headers["X-BRAND"] = BRAND
+                headers["X-BRAND"] = self._brand_profile.brand_header
             if profile == "realtime":
                 headers["device-id"] = self._device_id
                 headers["X-CORRELATION-ID"] = str(uuid4())
@@ -391,7 +410,7 @@ class LexusAUBaseClient:
                 "VIN": self._require_vin(),
                 "GENERATION": self._generation(),
                 "X-REGION": self._region(),
-                "X-BRAND": BRAND,
+                "X-BRAND": self._brand_profile.brand_header,
             }
         return headers
 
