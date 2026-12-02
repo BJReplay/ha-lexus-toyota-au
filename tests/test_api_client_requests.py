@@ -180,6 +180,15 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(request.kwargs["json_body"], {"autoFixPopup": False})
 
+    async def test_selected_vehicle_validation_uses_only_route_status(self) -> None:
+        client = self.create_client()
+
+        await client.async_test_selected_vehicle()
+
+        request = client._async_api_request.await_args
+        self.assertEqual(request.args, ("GET", "/v1/remote/route/status"))
+        self.assertEqual(request.kwargs, {"profile": "route"})
+
     async def test_wake_vehicle_uses_captured_common_post_without_body(self) -> None:
         client = self.create_client()
 
@@ -277,6 +286,24 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         request = client._async_api_request.await_args
         self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))  # type: ignore
         self.assertEqual(request.kwargs["profile"], "route")  # type: ignore
+
+    async def test_fast_electric_status_skips_realtime_post_and_poll(self) -> None:
+        client = self.create_client()
+        client.async_get_realtime_electric_status = AsyncMock(
+            side_effect=AssertionError("realtime status should be deferred")
+        )
+        client._async_api_request = AsyncMock(
+            return_value={"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}}
+        )
+        extras = {}
+
+        await client._optional_electric_status(extras, use_realtime=False)
+
+        self.assertEqual(extras["electric_status"]["payload"]["vehicleInfo"]["chargeInfo"]["plugStatus"], 12)
+        request = client._async_api_request.await_args
+        self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))
+        self.assertEqual(request.kwargs["profile"], "route")
+        client.async_get_realtime_electric_status.assert_not_awaited()
 
     async def test_negative_electric_status_values_discard_response(self) -> None:
         fields = (

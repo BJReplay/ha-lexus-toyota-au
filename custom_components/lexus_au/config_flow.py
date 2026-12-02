@@ -159,7 +159,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         assert self._auth_client is not None
         vehicle = self._vehicles[vin]
         self._auth_client.select_vehicle(vehicle)
-        await self._auth_client.async_get_snapshot()
+        await self._auth_client.async_test_selected_vehicle()
         assert self._pending_data is not None
         self._pending_data[CONF_VIN] = vehicle.vin
         return await self._async_finish_authentication(vehicle)

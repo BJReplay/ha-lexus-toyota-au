@@ -67,6 +67,8 @@ Use Home Assistant distance, percentage, and duration device classes and compati
 
 The captured `POST /v1/remote/route/wake` has no request or response body and returns HTTP 200. It is exposed as an explicit Wake vehicle button; it does not automatically trigger a refresh because the vehicle wake is asynchronous. Use the existing Refresh vehicle button after the vehicle has had time to wake.
 
+On Home Assistant startup, the first coordinator snapshot uses the ordinary electric-status GET instead of waiting for realtime polling. After platforms are set up, a background refresh performs the normal realtime POST and bounded poll; later refreshes keep the existing behavior.
+
 ### 4. Validate before expanding
 
 Add fixture-based parser tests for BEV, PHEV, and non-EV payloads; missing optional fields; zero versus missing values; alternate supported units; and data split across the status and electric-status responses. Verify that optional endpoint failure does not break the core vehicle snapshot.
