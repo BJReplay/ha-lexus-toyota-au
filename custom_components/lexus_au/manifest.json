@@ -1,14 +1,14 @@
 {
-  "domain": "lexus_au",
+  "domain": "lexus_toyota_au",
   "name": "Lexus / Toyota Connected AU",
   "codeowners": [
-    "@Kyry11"
+    "@BJReplay"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/Kyry11/lex-ass#readme",
+  "documentation": "https://github.com/BJReplay/ha-lexus-toyota-au#readme",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/Kyry11/lex-ass/issues",
+  "issue_tracker": "https://github.com/BJReplay/ha-lexus-toyota-au/issues",
   "single_config_entry": false,
-  "version": "0.1.96"
+  "version": "0.1.97"
 }
