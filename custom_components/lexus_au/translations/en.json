@@ -190,6 +190,9 @@
       "connector_status": {
         "name": "Connector status code"
       },
+      "connector_status_state": {
+        "name": "Connector status"
+      },
       "distance_to_empty": {
         "name": "Fuel range"
       },

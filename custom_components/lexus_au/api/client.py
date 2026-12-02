@@ -193,6 +193,13 @@ class LexusAUBaseClient:
                     fallback_err,
                 )
                 return
+        negative_fields = _negative_electric_status_fields(response)
+        if negative_fields:
+            LOGGER.warning(
+                "Discarding electric status response with negative fields: %s",
+                ", ".join(sorted(negative_fields)),
+            )
+            return
         extras["electric_status"] = response
 
     async def async_get_realtime_electric_status(self) -> dict[str, Any]:
@@ -499,6 +506,32 @@ def _expect_json_response(response: httpx.Response, step_name: str) -> dict[str,
 def _payload_section(payload: dict[str, Any]) -> dict[str, Any]:
     nested = payload.get("payload")
     return nested if isinstance(nested, dict) else payload
+
+
+_ELECTRIC_STATUS_FIELDS = {
+    "plugstatus",
+    "pluginhistory",
+    "connectorstatus",
+    "remainingchargetime",
+}
+
+
+def _negative_electric_status_fields(value: Any) -> set[str]:
+    negative_fields: set[str] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if (
+                isinstance(item, (int, float))
+                and not isinstance(item, bool)
+                and item < 0
+                and key.casefold() in _ELECTRIC_STATUS_FIELDS
+            ):
+                negative_fields.add(key)
+            negative_fields.update(_negative_electric_status_fields(item))
+    elif isinstance(value, list):
+        for item in value:
+            negative_fields.update(_negative_electric_status_fields(item))
+    return negative_fields
 
 
 def _merge_payload_sections(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:

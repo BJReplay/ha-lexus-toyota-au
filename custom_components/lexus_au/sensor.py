@@ -233,6 +233,7 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         translation_key="plug_status",
         icon="mdi:ev-plug-type2",
         value_attr="plug_status",
+        entity_registry_enabled_default=False,
     ),
     LexusAUSensorDescription(
         key="plug_status_state",
@@ -252,12 +253,22 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         translation_key="plug_in_history",
         icon="mdi:history",
         value_attr="plug_in_history",
+        entity_registry_enabled_default=False,
     ),
     LexusAUSensorDescription(
         key="connector_status",
         translation_key="connector_status",
         icon="mdi:power-plug",
         value_attr="connector_status",
+        entity_registry_enabled_default=False,
+    ),
+    LexusAUSensorDescription(
+        key="connector_status_state",
+        translation_key="connector_status_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=["Disconnected", "Connected", "Unknown"],
+        icon="mdi:power-plug",
+        value_attr="connector_status_state",
     ),
 )
 

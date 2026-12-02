@@ -65,6 +65,18 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(status.plug_in_history, 32)
         self.assertEqual(status.remaining_charge_time_minutes, 80)
         self.assertEqual(status.connector_status, 5)
+        self.assertEqual(status.connector_status_state, "Connected")
+
+    def test_decodes_connector_status_codes(self) -> None:
+        disconnected = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}}
+        )
+        connected = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}}
+        )
+
+        self.assertEqual(disconnected.connector_status_state, "Disconnected")
+        self.assertEqual(connected.connector_status_state, "Connected")
 
     def test_parses_interior_temperature_without_using_hvac_setpoint(self) -> None:
         status = LexusAUStatus.from_payload(
@@ -131,6 +143,37 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertIsNone(missing.plug_status_state)
         self.assertIsNone(missing.plug_in_history)
         self.assertIsNone(missing.connector_status)
+        self.assertIsNone(missing.connector_status_state)
+
+    def test_negative_ev_charge_status_values_are_suppressed(self) -> None:
+        fields = (
+            "plugStatus",
+            "connectorStatus",
+            "plugInHistory",
+            "remainingChargeTime",
+        )
+
+        for field in fields:
+            with self.subTest(field=field):
+                status = LexusAUStatus.from_payload(
+                    {
+                        "payload": {
+                            "vehicleInfo": {
+                                "chargeInfo": {
+                                    field: -1,
+                                }
+                            }
+                        }
+                    }
+                )
+
+                attr = {
+                    "plugStatus": "plug_status",
+                    "connectorStatus": "connector_status",
+                    "plugInHistory": "plug_in_history",
+                    "remainingChargeTime": "remaining_charge_time_minutes",
+                }[field]
+                self.assertIsNone(getattr(status, attr))
 
     def test_decodes_unplugged_status_code(self) -> None:
         status = LexusAUStatus.from_payload(
