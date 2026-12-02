@@ -22,6 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
         vin=entry.data[CONF_VIN],
         device_id=entry.data[CONF_DEVICE_ID],
         brand=entry.data.get(CONF_BRAND, DEFAULT_BRAND),
+        allow_full_login=False,
     )
     restore_token(client, entry.data.get(CONF_TOKEN))
     coordinator = LexusAUCoordinator(hass, entry, client)

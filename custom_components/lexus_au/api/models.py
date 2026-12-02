@@ -240,6 +240,8 @@ class LexusAUStatus:
         trip_b = _trip(data, "Trip B", "tripB")
         remaining = _nonnegative_int(data, "remainingChargeTime")
         ev_range, ev_range_value_unit = _number(data, "evTravelableDistance", "evDistance")
+        if ev_range is not None and ev_range < 0:
+            ev_range = None
         if remaining is not None and remaining > 1440:
             remaining = None
         return cls(
@@ -277,9 +279,9 @@ class LexusAUStatus:
             last_vehicle_update=_timestamp(data, "lastTimestamp", "occurrenceDate", "acquisitionDatetime"),
             caution_count=_int(data, "cautionOverallCount"),
             engine_running=_engine_state(data),
-            battery_level=_number(data, "chargeRemainingAmount")[0],
+            battery_level=_nonnegative_number(data, "chargeRemainingAmount"),
             ev_range=ev_range,
-            ev_range_with_climate=_number(data, "evDistanceAC")[0],
+            ev_range_with_climate=_nonnegative_number(data, "evDistanceAC"),
             ev_range_unit=_string(data, "evDistanceUnit") or ev_range_value_unit,
             remaining_charge_time_minutes=remaining,
             plug_status=_nonnegative_int(data, "plugStatus"),
@@ -379,6 +381,11 @@ def _int(data: dict[str, Any], key: str) -> int | None:
 
 def _nonnegative_int(data: dict[str, Any], key: str) -> int | None:
     value = _int(data, key)
+    return value if value is not None and value >= 0 else None
+
+
+def _nonnegative_number(data: dict[str, Any], key: str) -> float | None:
+    value = _number(data, key)[0]
     return value if value is not None and value >= 0 else None
 
 

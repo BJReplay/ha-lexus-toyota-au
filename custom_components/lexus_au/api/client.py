@@ -92,6 +92,7 @@ class LexusAUBaseClient:
         vin: str | None = None,
         brand: str = DEFAULT_BRAND,
         timeout: float = 30.0,
+        allow_full_login: bool = True,
     ) -> None:
         self._username = username
         self._password = password
@@ -99,6 +100,7 @@ class LexusAUBaseClient:
         self._device_id = device_id
         self._brand_profile = get_brand_profile(brand)
         self._timeout = timeout
+        self._allow_full_login = allow_full_login
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
@@ -341,12 +343,16 @@ class LexusAUBaseClient:
     async def async_login(self, *, force: bool = False) -> None:
         if not force and self._token and not self._token.should_refresh:
             return
-        if not force and self._token and self._token.refresh_token:
+        if self._token and self._token.refresh_token:
             try:
                 await self._async_refresh_tokens(self._token.refresh_token)
                 return
             except LexusAUAuthError as err:
+                if not self._allow_full_login:
+                    raise
                 LOGGER.debug("Refresh-token login failed; using full authentication: %s", err)
+        if not self._allow_full_login:
+            raise LexusAUAuthError("Stored authentication cannot be refreshed")
         await self._async_full_login()
 
     async def _async_full_login(self) -> None:
@@ -539,6 +545,10 @@ _ELECTRIC_STATUS_FIELDS = {
     "pluginhistory",
     "connectorstatus",
     "remainingchargetime",
+    "chargeremainingamount",
+    "evtravelabledistance",
+    "evdistance",
+    "evdistanceac",
 }
 
 

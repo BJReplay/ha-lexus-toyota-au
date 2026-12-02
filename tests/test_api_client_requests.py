@@ -38,9 +38,11 @@ except ModuleNotFoundError:
 _client_module = importlib.import_module("custom_components.lexus_au.api.client")
 _brands_module = importlib.import_module("custom_components.lexus_au.api.brands")
 _auth_module = importlib.import_module("custom_components.lexus_au.api.auth")
+_exceptions_module = importlib.import_module("custom_components.lexus_au.api.exceptions")
 LexusAUBaseClient = _client_module.LexusAUBaseClient
 LexusAUProtocolError = _client_module.LexusAUProtocolError
 LexusAURequestError = _client_module.LexusAURequestError
+LexusAUAuthError = _exceptions_module.LexusAUAuthError
 get_brand_profile = _brands_module.get_brand_profile
 
 
@@ -198,6 +200,21 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.args, ("POST", "/v1/remote/route/wake"))
         self.assertEqual(request.kwargs, {"profile": "common"})
 
+    async def test_failed_saved_token_refresh_does_not_start_full_login(self) -> None:
+        client = self.create_client()
+        client._token = SimpleNamespace(should_refresh=True, refresh_token="refresh-token")
+        client._allow_full_login = False
+        client._async_refresh_tokens = AsyncMock(
+            side_effect=LexusAUAuthError("refresh token expired")
+        )
+        client._async_full_login = AsyncMock()
+
+        with self.assertRaises(LexusAUAuthError):
+            await client.async_login()
+
+        client._async_refresh_tokens.assert_awaited_once_with("refresh-token")
+        client._async_full_login.assert_not_awaited()
+
     async def test_realtime_status_uses_device_id_and_polls_pending_result(self) -> None:
         client = self.create_client()
         client._async_api_request = AsyncMock(
@@ -311,6 +328,10 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             "connectorStatus",
             "plugInHistory",
             "remainingChargeTime",
+            "chargeRemainingAmount",
+            "evTravelableDistance",
+            "evDistance",
+            "evDistanceAC",
         )
 
         for field in fields:

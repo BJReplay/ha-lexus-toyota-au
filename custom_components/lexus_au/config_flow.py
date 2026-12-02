@@ -87,6 +87,9 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
                 return await self._async_handle_vehicles(vehicles)
             await self._async_close_auth_client()
 
+        return self._show_user_form(errors)
+
+    def _show_user_form(self, errors: dict[str, str]) -> Any:
         fields = {}
         if not self._reauth_entry:
             fields[vol.Required(CONF_BRAND, default=self._default_brand)] = vol.In(
@@ -94,8 +97,11 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
             )
         fields[vol.Required(CONF_EMAIL, default=self._default_email)] = str
         fields[vol.Required(CONF_PASSWORD)] = str
-        schema = vol.Schema(fields)
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(fields),
+            errors=errors,
+        )
 
     async def async_step_otp(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
@@ -200,7 +206,39 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         self._reauth_entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         self._default_email = entry_data[CONF_EMAIL]
         self._default_brand = entry_data.get(CONF_BRAND, DEFAULT_BRAND)
-        return await self.async_step_user()
+        password = entry_data.get(CONF_PASSWORD)
+        if not isinstance(password, str) or not password:
+            return await self.async_step_user()
+
+        brand = entry_data.get(CONF_BRAND, DEFAULT_BRAND)
+        device_id = entry_data.get(CONF_DEVICE_ID) or generate_device_id()
+        self._pending_data = {
+            CONF_BRAND: brand,
+            CONF_EMAIL: self._default_email,
+            CONF_PASSWORD: password,
+            CONF_DEVICE_ID: device_id,
+        }
+        self._auth_client = LexusAUClient(
+            username=self._default_email,
+            password=password,
+            device_id=device_id,
+            brand=brand,
+        )
+        try:
+            vehicles = await self._auth_client.async_get_vehicles()
+            return await self._async_handle_vehicles(vehicles)
+        except LexusAUOTPRequired:
+            return await self.async_step_otp()
+        except LexusAUAuthError:
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "invalid_auth"})
+        except (LexusAURequestError, httpx.HTTPError):
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "cannot_connect"})
+        except Exception:
+            LOGGER.exception("Unexpected Lexus AU reauthentication failure")
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "unknown"})
 
     @staticmethod
     def async_get_options_flow(

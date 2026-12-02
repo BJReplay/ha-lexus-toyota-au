@@ -1,0 +1,161 @@
+"""Tests for Lexus config and reauthentication flows."""
+
+import importlib
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+
+_ROOT = Path(__file__).parents[1]
+
+
+def _ensure_module(name: str, module: types.ModuleType) -> None:
+    if name not in sys.modules:
+        sys.modules[name] = module
+
+
+try:
+    import httpx2  # type: ignore
+except ModuleNotFoundError:
+    httpx2_stub = types.ModuleType("httpx2")
+    httpx2_stub.HTTPError = Exception  # type: ignore
+    sys.modules["httpx2"] = httpx2_stub
+
+try:
+    import voluptuous  # type: ignore
+except ModuleNotFoundError:
+    voluptuous_stub = types.ModuleType("voluptuous")
+    voluptuous_stub.Required = lambda key, **kwargs: key  # type: ignore
+    voluptuous_stub.In = lambda values: values  # type: ignore
+    voluptuous_stub.Schema = lambda value: value  # type: ignore
+    sys.modules["voluptuous"] = voluptuous_stub
+
+try:
+    import homeassistant.config_entries  # type: ignore
+except ModuleNotFoundError:
+    homeassistant_stub = types.ModuleType("homeassistant")
+    homeassistant_stub.__path__ = []  # type: ignore
+    config_entries_stub = types.ModuleType("homeassistant.config_entries")
+
+    class ConfigEntry:
+        pass
+
+    class ConfigFlow:
+        def __init_subclass__(cls, **kwargs) -> None:
+            super().__init_subclass__()
+
+        def async_show_form(self, *, step_id, data_schema, errors):
+            return {
+                "type": "form",
+                "step_id": step_id,
+                "data_schema": data_schema,
+                "errors": errors,
+            }
+
+    class OptionsFlow:
+        pass
+
+    config_entries_stub.ConfigEntry = ConfigEntry  # type: ignore
+    config_entries_stub.ConfigFlow = ConfigFlow  # type: ignore
+    config_entries_stub.OptionsFlow = OptionsFlow  # type: ignore
+    const_stub = types.ModuleType("homeassistant.const")
+    const_stub.CONF_EMAIL = "email"  # type: ignore
+    const_stub.CONF_PASSWORD = "password"  # type: ignore
+    const_stub.Platform = type(  # type: ignore
+        "Platform",
+        (),
+        {
+            "BINARY_SENSOR": "binary_sensor",
+            "BUTTON": "button",
+            "DEVICE_TRACKER": "device_tracker",
+            "LOCK": "lock",
+            "SENSOR": "sensor",
+            "SWITCH": "switch",
+        },
+    )
+    homeassistant_stub.config_entries = config_entries_stub  # type: ignore
+    sys.modules["homeassistant"] = homeassistant_stub
+    sys.modules["homeassistant.config_entries"] = config_entries_stub
+    sys.modules["homeassistant.const"] = const_stub
+
+_ensure_module("custom_components", types.ModuleType("custom_components"))
+if "custom_components" in sys.modules:
+    sys.modules["custom_components"].__path__ = [  # type: ignore
+        str(_ROOT / "custom_components")
+    ]
+_ensure_module("custom_components.lexus_au", types.ModuleType("custom_components.lexus_au"))
+sys.modules["custom_components.lexus_au"].__path__ = [  # type: ignore
+    str(_ROOT / "custom_components" / "lexus_au")
+]
+_api_package = types.ModuleType("custom_components.lexus_au.api")
+_api_package.__path__ = [  # type: ignore
+    str(_ROOT / "custom_components" / "lexus_au" / "api")
+]
+_ensure_module("custom_components.lexus_au.api", _api_package)
+_auth_module = importlib.import_module("custom_components.lexus_au.api.auth")
+sys.modules["custom_components.lexus_au.api"].LexusAUClient = _auth_module.LexusAUClient  # type: ignore
+
+_flow_module = importlib.import_module("custom_components.lexus_au.config_flow")
+_exceptions_module = importlib.import_module("custom_components.lexus_au.api.exceptions")
+LexusAUConfigFlow = _flow_module.LexusAUConfigFlow
+LexusAUAuthError = _exceptions_module.LexusAUAuthError
+LexusAUOTPRequired = _exceptions_module.LexusAUOTPRequired
+
+
+class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
+    def create_flow(self):
+        flow = LexusAUConfigFlow()
+        entry_data = {
+            "brand": "lexus",
+            "device_id": "existing-device",
+            "email": "owner@example.com",
+            "password": "stored-password",
+            "vin": "TESTVIN",
+        }
+        entry = SimpleNamespace(data=entry_data, entry_id="entry-id")
+        flow.hass = SimpleNamespace(
+            config_entries=SimpleNamespace(async_get_entry=MagicMock(return_value=entry))
+        )
+        flow.context = {"entry_id": "entry-id"}
+        return flow, entry_data
+
+    async def test_reauth_uses_stored_password_to_start_otp_step(self) -> None:
+        flow, entry_data = self.create_flow()
+        client = SimpleNamespace(
+            async_get_vehicles=AsyncMock(
+                side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))
+            ),
+            async_close=AsyncMock(),
+        )
+
+        with patch.object(_flow_module, "LexusAUClient", return_value=client) as client_factory:
+            result = await flow.async_step_reauth(entry_data)
+
+        self.assertEqual(result["step_id"], "otp")
+        client_factory.assert_called_once_with(
+            username="owner@example.com",
+            password="stored-password",
+            device_id="existing-device",
+            brand="lexus",
+        )
+        client.async_get_vehicles.assert_awaited_once()
+        client.async_close.assert_not_awaited()
+
+    async def test_reauth_falls_back_to_credentials_if_saved_password_is_rejected(self) -> None:
+        flow, entry_data = self.create_flow()
+        client = SimpleNamespace(
+            async_get_vehicles=AsyncMock(
+                side_effect=LexusAUAuthError("invalid credentials")
+            ),
+            async_close=AsyncMock(),
+        )
+
+        with patch.object(_flow_module, "LexusAUClient", return_value=client):
+            result = await flow.async_step_reauth(entry_data)
+
+        self.assertEqual(result["step_id"], "user")
+        self.assertEqual(result["errors"], {"base": "invalid_auth"})
+        client.async_close.assert_awaited_once()
