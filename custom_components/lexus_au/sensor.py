@@ -238,7 +238,12 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         key="plug_status_state",
         translation_key="plug_status_state",
         device_class=SensorDeviceClass.ENUM,
-        options=["Unplugged", "Plugged in and charging", "Unknown"],
+        options=[
+            "Unplugged",
+            "Plugged in and charging",
+            "Plugged in, charging complete",
+            "Unknown",
+        ],
         icon="mdi:ev-plug-type2",
         value_attr="plug_status_state",
     ),

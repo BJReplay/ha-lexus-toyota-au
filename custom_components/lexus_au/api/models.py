@@ -40,6 +40,12 @@ class LexusAUVehicleOverview:
         return self.nickname or self.model_name or self.vin
 
     @property
+    def redacted_vin(self) -> str:
+        if len(self.vin) <= 7:
+            return "..."
+        return f"{self.vin[:2]}...{self.vin[-5:]}"
+
+    @property
     def selection_label(self) -> str:
         details = " ".join(part for part in (self.model_year, self.model_name) if part)
         if self.nickname and details:
@@ -213,6 +219,8 @@ class LexusAUStatus:
             return "Unplugged"
         if self.plug_status == 40:
             return "Plugged in and charging"
+        if self.plug_status == 45:
+            return "Plugged in, charging complete"
         return "Unknown" if self.plug_status is not None else None
 
     @classmethod

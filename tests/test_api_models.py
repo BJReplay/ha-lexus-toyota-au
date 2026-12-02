@@ -20,6 +20,16 @@ LexusAUVehicleOverview = _models["LexusAUVehicleOverview"]
 
 
 class LexusAUStatusTests(unittest.TestCase):
+    def test_redacts_vin_for_device_display(self) -> None:
+        vehicle = LexusAUVehicleOverview(vin="JTJCKBFZ902058098")
+
+        self.assertEqual(vehicle.redacted_vin, "JT...58098")
+
+    def test_short_vin_is_fully_redacted(self) -> None:
+        vehicle = LexusAUVehicleOverview(vin="TESTVIN")
+
+        self.assertEqual(vehicle.redacted_vin, "...")
+
     def test_parses_next_service_distance_and_unit(self) -> None:
         status = LexusAUStatus.from_payload(
             {"payload": {"nextService": {"value": 3700, "unit": "km"}}}
@@ -128,6 +138,13 @@ class LexusAUStatusTests(unittest.TestCase):
         )
 
         self.assertEqual(status.plug_status_state, "Unplugged")
+
+    def test_decodes_plugged_in_charging_complete_status_code(self) -> None:
+        status = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 45}}}}
+        )
+
+        self.assertEqual(status.plug_status_state, "Plugged in, charging complete")
 
     def test_parses_health_report_maintenance_fields(self) -> None:
         report = LexusAUHealthReport.from_payload(
