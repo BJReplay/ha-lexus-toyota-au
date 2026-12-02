@@ -127,6 +127,9 @@ class LexusAUStatusTests(unittest.TestCase):
                             "plugStatus": 0,
                             "plugInHistory": 0,
                             "connectorStatus": 0,
+                            "chargeRemainingAmount": 0,
+                            "evTravelableDistance": 0,
+                            "evDistanceAC": 0,
                         }
                     }
                 }
@@ -138,6 +141,9 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(status.plug_status_state, "Unknown")
         self.assertEqual(status.plug_in_history, 0)
         self.assertEqual(status.connector_status, 0)
+        self.assertEqual(status.battery_level, 0)
+        self.assertEqual(status.ev_range, 0)
+        self.assertEqual(status.ev_range_with_climate, 0)
         self.assertIsNone(status.remaining_charge_time_minutes)
         self.assertIsNone(missing.plug_status)
         self.assertIsNone(missing.plug_status_state)
@@ -151,6 +157,10 @@ class LexusAUStatusTests(unittest.TestCase):
             "connectorStatus",
             "plugInHistory",
             "remainingChargeTime",
+            "chargeRemainingAmount",
+            "evTravelableDistance",
+            "evDistance",
+            "evDistanceAC",
         )
 
         for field in fields:
@@ -172,6 +182,10 @@ class LexusAUStatusTests(unittest.TestCase):
                     "connectorStatus": "connector_status",
                     "plugInHistory": "plug_in_history",
                     "remainingChargeTime": "remaining_charge_time_minutes",
+                    "chargeRemainingAmount": "battery_level",
+                    "evTravelableDistance": "ev_range",
+                    "evDistance": "ev_range",
+                    "evDistanceAC": "ev_range_with_climate",
                 }[field]
                 self.assertIsNone(getattr(status, attr))
 
