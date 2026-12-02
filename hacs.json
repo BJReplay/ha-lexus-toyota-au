@@ -1,5 +1,9 @@
 {
   "name": "Lexus / Toyota Connected AU",
   "render_readme": true,
-  "hide_default_branch": false
+  "hide_default_branch": false,
+  "zip_release": true,
+  "filename": "lexus_toyota_au.zip",
+  "country": "AU",
+  "homeassistant": "2026.11" 
 }
