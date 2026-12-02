@@ -11,12 +11,19 @@ from .exceptions import (
     LexusAUProtocolError,
     LexusAURequestError,
 )
-from .models import LexusAUSnapshot, LexusAUStatus, LexusAUToken, LexusAUVehicleOverview
+from .models import (
+    LexusAUClimateSettings,
+    LexusAUSnapshot,
+    LexusAUStatus,
+    LexusAUToken,
+    LexusAUVehicleOverview,
+)
 
 __all__ = [
     "ForgeRockAuthState",
     "LexusAUAuthError",
     "LexusAUBaseClient",
+    "LexusAUClimateSettings",
     "LexusAUClient",
     "LexusAUError",
     "LexusAUInvalidOTPError",

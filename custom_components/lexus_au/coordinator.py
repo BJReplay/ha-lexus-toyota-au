@@ -79,6 +79,10 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         await self._async_request_remote_refresh()
         await self.async_request_refresh()
 
+    async def async_wake_vehicle(self) -> None:
+        """Wake the vehicle so a later refresh can retrieve fresh state."""
+        await self.client.async_wake_vehicle()
+
     async def async_shutdown(self) -> None:
         """Cancel outstanding background work."""
         await self._async_cancel_command_confirmation_task()

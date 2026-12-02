@@ -50,6 +50,7 @@ from .const import (
     REMOTE_ENGINE_STATUS_PATH,
     REMOTE_REFRESH_PATH,
     REMOTE_STATUS_PATH,
+    REMOTE_WAKE_PATH,
     TELEMETRY_V2_PATH,
     TOKEN_BASIC_AUTH,
     USER_AGENT,
@@ -61,6 +62,7 @@ from .const import (
 from .brands import DEFAULT_BRAND, get_brand_profile
 from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
 from .models import (
+    LexusAUClimateSettings,
     LexusAUHealthReport,
     LexusAUSnapshot,
     LexusAUStatus,
@@ -163,7 +165,11 @@ class LexusAUBaseClient:
             vehicle=vehicle,
             status=LexusAUStatus.from_payload(merged),
             account=account,
-            climate_settings=extras.get("climate_settings"),
+            climate_settings=(
+                LexusAUClimateSettings.from_payload(extras["climate_settings"])
+                if "climate_settings" in extras
+                else None
+            ),
             ac_reservations=extras.get("ac_reservation"),
             electric_status=extras.get("electric_status"),
             vehicle_health=extras.get("vehicle_health"),
@@ -231,6 +237,13 @@ class LexusAUBaseClient:
             REMOTE_REFRESH_PATH,
             profile="route",
             json_body={"autoFixPopup": False},
+        )
+
+    async def async_wake_vehicle(self) -> dict[str, Any]:
+        return await self._async_api_request(
+            "POST",
+            REMOTE_WAKE_PATH,
+            profile="common",
         )
 
     async def async_lock_doors(self) -> dict[str, Any]:

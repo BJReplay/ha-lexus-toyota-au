@@ -121,6 +121,20 @@ class LexusAUHealthReport:
 
 
 @dataclass(slots=True)
+class LexusAUClimateSettings:
+    temperature: float | None = None
+    temperature_unit: str | None = None
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> LexusAUClimateSettings:
+        data = _payload(payload)
+        raw_unit = _string(data, "temperatureUnit")
+        temperature_unit = _normalise_temperature_unit(raw_unit)
+        temperature = _number(data, "temperature")[0] if temperature_unit else None
+        return cls(temperature=temperature, temperature_unit=temperature_unit)
+
+
+@dataclass(slots=True)
 class LexusAUStatus:
     fetched_at: datetime
     latitude: float | None = None
@@ -141,6 +155,7 @@ class LexusAUStatus:
     trip_b_unit: str | None = None
     speed: float | None = None
     speed_unit: str | None = None
+    interior_temperature: float | None = None
     front_left_tire_pressure: float | None = None
     front_left_tire_pressure_unit: str | None = None
     front_right_tire_pressure: float | None = None
@@ -160,6 +175,9 @@ class LexusAUStatus:
     ev_range_with_climate: float | None = None
     ev_range_unit: str | None = None
     remaining_charge_time_minutes: int | None = None
+    plug_status: int | None = None
+    plug_in_history: int | None = None
+    connector_status: int | None = None
     all_doors_locked: bool | None = None
     driver_door_locked: bool | None = None
     hazards_on: bool | None = None
@@ -188,6 +206,14 @@ class LexusAUStatus:
         if not fuel_unit or not ev_unit or fuel_unit.strip().casefold() != ev_unit.strip().casefold():
             return None
         return fuel_unit
+
+    @property
+    def plug_status_state(self) -> str | None:
+        if self.plug_status == 12:
+            return "Unplugged"
+        if self.plug_status == 40:
+            return "Plugged in and charging"
+        return "Unknown" if self.plug_status is not None else None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUStatus:
@@ -220,6 +246,7 @@ class LexusAUStatus:
             trip_b_unit=trip_b[1],
             speed=_number(data, "speed")[0],
             speed_unit=_number(data, "speed")[1],
+            interior_temperature=_number(data, "temperaturelevel", "temperatureLevel")[0],
             front_left_tire_pressure=_number(data, "flTirePressure")[0],
             front_left_tire_pressure_unit=_number(data, "flTirePressure")[1],
             front_right_tire_pressure=_number(data, "frTirePressure")[0],
@@ -239,6 +266,9 @@ class LexusAUStatus:
             ev_range_with_climate=_number(data, "evDistanceAC")[0],
             ev_range_unit=_string(data, "evDistanceUnit") or ev_range_value_unit,
             remaining_charge_time_minutes=remaining,
+            plug_status=_int(data, "plugStatus"),
+            plug_in_history=_int(data, "plugInHistory"),
+            connector_status=_int(data, "connectorStatus"),
             all_doors_locked=_all_locked(doors),
             driver_door_locked=(doors.get("driver_side_door") or LexusAUDoorState()).locked,
             hazards_on=_hazards(data),
@@ -252,7 +282,7 @@ class LexusAUSnapshot:
     vehicle: LexusAUVehicleOverview
     status: LexusAUStatus
     account: dict[str, Any] | None = field(default=None, repr=False)
-    climate_settings: dict[str, Any] | None = field(default=None, repr=False)
+    climate_settings: LexusAUClimateSettings | None = None
     ac_reservations: dict[str, Any] | None = field(default=None, repr=False)
     electric_status: dict[str, Any] | None = field(default=None, repr=False)
     vehicle_health: dict[str, Any] | None = field(default=None, repr=False)
@@ -290,6 +320,17 @@ def _string(data: dict[str, Any], *keys: str) -> str | None:
         value = _first_string(item, *keys)
         if value:
             return value
+    return None
+
+
+def _normalise_temperature_unit(value: str | None) -> str | None:
+    if value is None:
+        return None
+    unit = value.strip().casefold()
+    if unit in {"c", "°c", "celsius"}:
+        return "°C"
+    if unit in {"f", "°f", "fahrenheit"}:
+        return "°F"
     return None
 
 

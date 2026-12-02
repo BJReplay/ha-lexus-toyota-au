@@ -15,6 +15,7 @@ _models = run_path(
 )
 LexusAUStatus = _models["LexusAUStatus"]
 LexusAUHealthReport = _models["LexusAUHealthReport"]
+LexusAUClimateSettings = _models["LexusAUClimateSettings"]
 LexusAUVehicleOverview = _models["LexusAUVehicleOverview"]
 
 
@@ -32,6 +33,101 @@ class LexusAUStatusTests(unittest.TestCase):
 
         self.assertIsNone(status.next_service_distance)
         self.assertIsNone(status.next_service_distance_unit)
+
+    def test_parses_raw_ev_charge_status_codes(self) -> None:
+        status = LexusAUStatus.from_payload(
+            {
+                "payload": {
+                    "vehicleInfo": {
+                        "chargeInfo": {
+                            "plugStatus": 40,
+                            "plugInHistory": 32,
+                            "remainingChargeTime": 80,
+                            "connectorStatus": 5,
+                        }
+                    }
+                }
+            }
+        )
+
+        self.assertEqual(status.plug_status, 40)
+        self.assertEqual(status.plug_status_state, "Plugged in and charging")
+        self.assertEqual(status.plug_in_history, 32)
+        self.assertEqual(status.remaining_charge_time_minutes, 80)
+        self.assertEqual(status.connector_status, 5)
+
+    def test_parses_interior_temperature_without_using_hvac_setpoint(self) -> None:
+        status = LexusAUStatus.from_payload(
+            {
+                "payload": {
+                    "vehicleInfo": {
+                        "remoteHvacInfo": {
+                            "temperaturelevel": 27,
+                            "settingTemperature": 22.0,
+                        }
+                    }
+                }
+            }
+        )
+
+        self.assertEqual(status.interior_temperature, 27)
+
+    def test_parses_climate_temperature_setpoint_and_unit(self) -> None:
+        settings = LexusAUClimateSettings.from_payload(
+            {
+                "payload": {
+                    "temperature": 21.5,
+                    "temperatureUnit": "C",
+                    "minTemp": 18.0,
+                    "maxTemp": 29.0,
+                    "tempInterval": 0.5,
+                }
+            }
+        )
+
+        self.assertEqual(settings.temperature, 21.5)
+        self.assertEqual(settings.temperature_unit, "°C")
+
+    def test_climate_temperature_without_a_known_unit_is_unavailable(self) -> None:
+        settings = LexusAUClimateSettings.from_payload(
+            {"payload": {"temperature": 21.5, "temperatureUnit": "unknown"}}
+        )
+
+        self.assertIsNone(settings.temperature)
+        self.assertIsNone(settings.temperature_unit)
+
+    def test_missing_and_zero_ev_charge_status_codes(self) -> None:
+        status = LexusAUStatus.from_payload(
+            {
+                "payload": {
+                    "vehicleInfo": {
+                        "chargeInfo": {
+                            "plugStatus": 0,
+                            "plugInHistory": 0,
+                            "connectorStatus": 0,
+                        }
+                    }
+                }
+            }
+        )
+        missing = LexusAUStatus.from_payload({"payload": {}})
+
+        self.assertEqual(status.plug_status, 0)
+        self.assertEqual(status.plug_status_state, "Unknown")
+        self.assertEqual(status.plug_in_history, 0)
+        self.assertEqual(status.connector_status, 0)
+        self.assertIsNone(status.remaining_charge_time_minutes)
+        self.assertIsNone(missing.plug_status)
+        self.assertIsNone(missing.plug_status_state)
+        self.assertIsNone(missing.plug_in_history)
+        self.assertIsNone(missing.connector_status)
+
+    def test_decodes_unplugged_status_code(self) -> None:
+        status = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}}
+        )
+
+        self.assertEqual(status.plug_status_state, "Unplugged")
 
     def test_parses_health_report_maintenance_fields(self) -> None:
         report = LexusAUHealthReport.from_payload(

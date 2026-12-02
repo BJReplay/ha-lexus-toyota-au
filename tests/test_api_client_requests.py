@@ -180,6 +180,15 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(request.kwargs["json_body"], {"autoFixPopup": False})
 
+    async def test_wake_vehicle_uses_captured_common_post_without_body(self) -> None:
+        client = self.create_client()
+
+        await client.async_wake_vehicle()
+
+        request = client._async_api_request.await_args
+        self.assertEqual(request.args, ("POST", "/v1/remote/route/wake"))
+        self.assertEqual(request.kwargs, {"profile": "common"})
+
     async def test_realtime_status_uses_device_id_and_polls_pending_result(self) -> None:
         client = self.create_client()
         client._async_api_request = AsyncMock(

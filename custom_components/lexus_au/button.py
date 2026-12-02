@@ -30,6 +30,12 @@ BUTTONS: tuple[LexusAUButtonDescription, ...] = (
         method_name="async_refresh_vehicle",
     ),
     LexusAUButtonDescription(
+        key="wake_vehicle",
+        translation_key="wake_vehicle",
+        icon="mdi:car-key",
+        method_name="async_wake_vehicle",
+    ),
+    LexusAUButtonDescription(
         key="lock_doors",
         translation_key="lock_doors",
         icon="mdi:lock",
