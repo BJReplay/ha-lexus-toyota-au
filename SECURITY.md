@@ -8,11 +8,11 @@ This is a community developed app and if you have security issues, please report
 
 It accesses an API to connect to your vehicles, and you should only ever connect to vehicles that you own or have full legal rights to connect to.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.1.96  | :white_check_mark: |
-| 0.0.95  | :white_check_mark: |
-| < 0.0.9 | :x:                |
+| Version  | Supported          |
+| -------- | ------------------ |
+| 0.1.99   | :white_check_mark: |
+| 0.1.98   | :white_check_mark: |
+| < 0.1.97 | :x:                |
 
 ## Reporting a Vulnerability
 
