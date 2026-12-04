@@ -11,9 +11,9 @@ It accesses an API to connect to your vehicles, and you should only ever connect
 
 | Version  | Supported          |
 | -------- | ------------------ |
+| 0.2.01   | :white_check_mark: |
 | 0.2.00   | :white_check_mark: |
-| 0.1.99   | :x:                |
-| < 0.1.98 | :x:                |
+| < 0.1.99 | :x:                |
 
 ## Reporting a Vulnerability
 
