@@ -4,15 +4,7 @@ import unittest
 from pathlib import Path
 from runpy import run_path
 
-_models = run_path(
-    str(
-        Path(__file__).parents[1]
-        / "custom_components"
-        / "lexus_au"
-        / "api"
-        / "models.py"
-    )
-)
+_models = run_path(str(Path(__file__).parents[1] / "custom_components" / "lexus_toyota_au" / "api" / "models.py"))
 LexusAUStatus = _models["LexusAUStatus"]
 LexusAUHealthReport = _models["LexusAUHealthReport"]
 LexusAUClimateSettings = _models["LexusAUClimateSettings"]
@@ -31,9 +23,7 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(vehicle.redacted_vin, "...")
 
     def test_parses_next_service_distance_and_unit(self) -> None:
-        status = LexusAUStatus.from_payload(
-            {"payload": {"nextService": {"value": 3700, "unit": "km"}}}
-        )
+        status = LexusAUStatus.from_payload({"payload": {"nextService": {"value": 3700, "unit": "km"}}})
 
         self.assertEqual(status.next_service_distance, 3700)
         self.assertEqual(status.next_service_distance_unit, "km")
@@ -68,12 +58,8 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(status.connector_status_state, "Connected")
 
     def test_decodes_connector_status_codes(self) -> None:
-        disconnected = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}}
-        )
-        connected = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}}
-        )
+        disconnected = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}})
+        connected = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}})
 
         self.assertEqual(disconnected.connector_status_state, "Disconnected")
         self.assertEqual(connected.connector_status_state, "Connected")
@@ -111,9 +97,7 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(settings.temperature_unit, "°C")
 
     def test_climate_temperature_without_a_known_unit_is_unavailable(self) -> None:
-        settings = LexusAUClimateSettings.from_payload(
-            {"payload": {"temperature": 21.5, "temperatureUnit": "unknown"}}
-        )
+        settings = LexusAUClimateSettings.from_payload({"payload": {"temperature": 21.5, "temperatureUnit": "unknown"}})
 
         self.assertIsNone(settings.temperature)
         self.assertIsNone(settings.temperature_unit)
@@ -190,16 +174,12 @@ class LexusAUStatusTests(unittest.TestCase):
                 self.assertIsNone(getattr(status, attr))
 
     def test_decodes_unplugged_status_code(self) -> None:
-        status = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}}
-        )
+        status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}})
 
         self.assertEqual(status.plug_status_state, "Unplugged")
 
     def test_decodes_plugged_in_charging_complete_status_code(self) -> None:
-        status = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 45}}}}
-        )
+        status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 45}}}})
 
         self.assertEqual(status.plug_status_state, "Plugged in, charging complete")
 

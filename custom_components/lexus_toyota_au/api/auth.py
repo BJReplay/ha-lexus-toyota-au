@@ -34,6 +34,7 @@ from .exceptions import (
     LexusAUAuthError,
     LexusAUInvalidOTPError,
     LexusAUInvalidUsernameError,
+    LexusAUOTPChannelRequired,
     LexusAUOTPRequired,
     LexusAUProtocolError,
 )
@@ -47,6 +48,8 @@ _MAX_AUTH_ROUNDS = 15
 class ForgeRockAuthState:
     payload: dict[str, Any]
     awaiting_otp: bool = False
+    awaiting_otp_channel: bool = False
+    otp_channel_choices: tuple[str, ...] = ()
 
 
 class LexusAUClient(LexusAUBaseClient):
@@ -56,6 +59,7 @@ class LexusAUClient(LexusAUBaseClient):
         super().__init__(**kwargs)
         self._auth_state: ForgeRockAuthState | None = None
         self._pending_otp: str | None = None
+        self._selected_otp_channel: str | None = None
 
     async def async_submit_otp(self, otp: str) -> Any:
         if self._auth_state is None:
@@ -64,6 +68,19 @@ class LexusAUClient(LexusAUBaseClient):
         if not self._pending_otp:
             raise LexusAUInvalidOTPError("A one-time password is required")
         self._auth_state.awaiting_otp = False
+        return await self.async_test_connection()
+
+    async def async_select_otp_channel(self, channel: str) -> Any:
+        if self._auth_state is None or not self._auth_state.awaiting_otp_channel:
+            raise LexusAUProtocolError("No OTP delivery channel selection is pending")
+        selected = next(
+            (choice for choice in self._auth_state.otp_channel_choices if choice.casefold() == channel.casefold()),
+            None,
+        )
+        if selected is None:
+            raise LexusAUProtocolError("The selected OTP delivery channel is not available")
+        self._selected_otp_channel = selected
+        self._auth_state.awaiting_otp_channel = False
         return await self.async_test_connection()
 
     async def _async_full_login(self) -> None:
@@ -86,6 +103,7 @@ class LexusAUClient(LexusAUBaseClient):
         )
         self._auth_state = None
         self._pending_otp = None
+        self._selected_otp_channel = None
         try:
             await self._async_password_check(access_token)
         except LexusAUAuthError as err:
@@ -128,6 +146,14 @@ class LexusAUClient(LexusAUBaseClient):
             callbacks = result.get("callbacks")
             if not isinstance(callbacks, list):
                 raise LexusAUProtocolError("ForgeRock authentication returned neither tokenId nor callbacks")
+            choices = _otp_channel_choices(callbacks)
+            if choices:
+                self._auth_state = ForgeRockAuthState(
+                    payload=deepcopy(result),
+                    awaiting_otp_channel=True,
+                    otp_channel_choices=choices,
+                )
+                raise LexusAUOTPChannelRequired(self._auth_state, choices)
             if self._requires_otp(callbacks) and self._pending_otp is None:
                 self._auth_state = ForgeRockAuthState(payload=deepcopy(result), awaiting_otp=True)
                 raise LexusAUOTPRequired(self._auth_state)
@@ -258,7 +284,21 @@ class LexusAUClient(LexusAUBaseClient):
                         _set_callback_input(callback, True)
                 else:
                     _reject_required_unknown(callback, callback_type, prompt)
-            elif callback_type in {"ChoiceCallback", "ConfirmationCallback"}:
+            elif callback_type == "ChoiceCallback":
+                choices = _callback_choices(callback)
+                if _is_otp_channel_callback(callback, choices):
+                    if self._selected_otp_channel is None:
+                        raise LexusAUProtocolError("No OTP delivery channel was selected")
+                    try:
+                        selected_index = next(
+                            index for index, choice in enumerate(choices) if choice.casefold() == self._selected_otp_channel.casefold()
+                        )
+                    except StopIteration as err:
+                        raise LexusAUProtocolError("The selected OTP delivery channel is no longer available") from err
+                    _set_callback_input(callback, selected_index)
+                else:
+                    _set_callback_input(callback, 0)
+            elif callback_type == "ConfirmationCallback":
                 _set_callback_input(callback, 0)
             elif callback_type in {"HiddenValueCallback", "MetadataCallback"}:
                 continue
@@ -300,6 +340,36 @@ def _callback_prompt(callback: dict[str, Any]) -> str:
         value = output[0].get("value")
         return value if isinstance(value, str) else ""
     return ""
+
+
+def _callback_choices(callback: dict[str, Any]) -> tuple[str, ...]:
+    output = callback.get("output")
+    if not isinstance(output, list):
+        return ()
+    for item in output:
+        if isinstance(item, dict) and item.get("name") == "choices":
+            value = item.get("value")
+            if isinstance(value, list) and all(isinstance(choice, str) for choice in value):
+                return tuple(value)
+    return ()
+
+
+def _is_otp_channel_callback(callback: dict[str, Any], choices: tuple[str, ...]) -> bool:
+    normalized = {choice.casefold() for choice in choices}
+    return "verify account" in _callback_prompt(callback).casefold() or {
+        "phone",
+        "email",
+    }.issubset(normalized)
+
+
+def _otp_channel_choices(callbacks: list[Any]) -> tuple[str, ...]:
+    for callback in callbacks:
+        if not isinstance(callback, dict) or callback.get("type") != "ChoiceCallback":
+            continue
+        choices = _callback_choices(callback)
+        if _is_otp_channel_callback(callback, choices):
+            return choices
+    return ()
 
 
 def _set_callback_input(callback: dict[str, Any], value: Any) -> None:

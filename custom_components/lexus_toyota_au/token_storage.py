@@ -14,6 +14,11 @@ def export_token(client: LexusAUClient) -> dict[str, Any]:
     token = client._token
     if token is None:
         raise ValueError("The Lexus client has no authenticated token")
+    return export_token_data(token)
+
+
+def export_token_data(token: LexusAUToken) -> dict[str, Any]:
+    """Return a token in config-entry-safe form."""
     return {
         "access_token": token.access_token,
         "id_token": token.id_token,

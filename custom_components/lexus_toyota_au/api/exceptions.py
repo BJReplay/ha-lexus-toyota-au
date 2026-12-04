@@ -24,6 +24,15 @@ class LexusAUOTPRequired(LexusAUAuthError):
         self.state = state
 
 
+class LexusAUOTPChannelRequired(LexusAUAuthError):
+    """Authentication is paused until an OTP delivery channel is selected."""
+
+    def __init__(self, state: ForgeRockAuthState, choices: tuple[str, ...]) -> None:
+        super().__init__("An OTP delivery channel must be selected")
+        self.state = state
+        self.choices = choices
+
+
 class LexusAUInvalidOTPError(LexusAUAuthError):
     """The supplied one-time password was rejected."""
 

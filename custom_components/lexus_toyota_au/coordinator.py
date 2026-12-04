@@ -81,15 +81,9 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
 
     def schedule_post_setup_refresh(self) -> None:
         """Fetch fresh EV data after the initial entities have been created."""
-        if (
-            self.data is None
-            or not self.data.vehicle.supports_ev_data
-            or self._post_setup_refresh_task is not None
-        ):
+        if self.data is None or not self.data.vehicle.supports_ev_data or self._post_setup_refresh_task is not None:
             return
-        self._post_setup_refresh_task = self.hass.async_create_task(
-            self._async_post_setup_refresh()
-        )
+        self._post_setup_refresh_task = self.hass.async_create_task(self._async_post_setup_refresh())
 
     async def _async_post_setup_refresh(self) -> None:
         try:

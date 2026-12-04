@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
@@ -15,6 +16,7 @@ from uuid import uuid4
 
 import httpx2 as httpx  # type: ignore
 
+from .brands import DEFAULT_BRAND, get_brand_profile
 from .const import (
     AC_RESERVATION_PATH,
     ACCESS_TOKEN_PATH,
@@ -59,7 +61,6 @@ from .const import (
     VEHICLE_HEALTH_REPORT_PATH,
     X_API_KEY,
 )
-from .brands import DEFAULT_BRAND, get_brand_profile
 from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
 from .models import (
     LexusAUClimateSettings,
@@ -93,6 +94,7 @@ class LexusAUBaseClient:
         brand: str = DEFAULT_BRAND,
         timeout: float = 30.0,
         allow_full_login: bool = True,
+        token_refresh_callback: Callable[[LexusAUToken], None] | None = None,
     ) -> None:
         self._username = username
         self._password = password
@@ -101,6 +103,7 @@ class LexusAUBaseClient:
         self._brand_profile = get_brand_profile(brand)
         self._timeout = timeout
         self._allow_full_login = allow_full_login
+        self._token_refresh_callback = token_refresh_callback
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
@@ -181,11 +184,7 @@ class LexusAUBaseClient:
             vehicle=vehicle,
             status=LexusAUStatus.from_payload(merged),
             account=account,
-            climate_settings=(
-                LexusAUClimateSettings.from_payload(extras["climate_settings"])
-                if "climate_settings" in extras
-                else None
-            ),
+            climate_settings=(LexusAUClimateSettings.from_payload(extras["climate_settings"]) if "climate_settings" in extras else None),
             ac_reservations=extras.get("ac_reservation"),
             electric_status=extras.get("electric_status"),
             vehicle_health=extras.get("vehicle_health"),
@@ -386,6 +385,8 @@ class LexusAUBaseClient:
             subject=_decode_jwt_claim(access_token, "sub"),
             expires_at=datetime.now(UTC) + timedelta(seconds=int(data.get("expires_in", 3600))),
         )
+        if self._token_refresh_callback is not None:
+            self._token_refresh_callback(self._token)
 
     async def _async_password_check(self, access_token: str) -> None:
         response = await self._http.post(
@@ -556,12 +557,7 @@ def _negative_electric_status_fields(value: Any) -> set[str]:
     negative_fields: set[str] = set()
     if isinstance(value, dict):
         for key, item in value.items():
-            if (
-                isinstance(item, (int, float))
-                and not isinstance(item, bool)
-                and item < 0
-                and key.casefold() in _ELECTRIC_STATUS_FIELDS
-            ):
+            if isinstance(item, (int, float)) and not isinstance(item, bool) and item < 0 and key.casefold() in _ELECTRIC_STATUS_FIELDS:
                 negative_fields.add(key)
             negative_fields.update(_negative_electric_status_fields(item))
     elif isinstance(value, list):

@@ -4,10 +4,10 @@ import importlib
 import sys
 import types
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
-
+from unittest.mock import AsyncMock, Mock, patch
 
 _ROOT = Path(__file__).parents[1]
 
@@ -21,11 +21,12 @@ def _ensure_package(name: str, path: Path) -> None:
 
 _ensure_package("custom_components", _ROOT / "custom_components")
 _ensure_package(
-    "custom_components.lexus_au", _ROOT / "custom_components" / "lexus_au"
+    "custom_components.lexus_toyota_au",
+    _ROOT / "custom_components" / "lexus_toyota_au",
 )
 _ensure_package(
-    "custom_components.lexus_au.api",
-    _ROOT / "custom_components" / "lexus_au" / "api",
+    "custom_components.lexus_toyota_au.api",
+    _ROOT / "custom_components" / "lexus_toyota_au" / "api",
 )
 
 try:
@@ -35,14 +36,15 @@ except ModuleNotFoundError:
     httpx2_stub.HTTPError = Exception  # type: ignore
     sys.modules["httpx2"] = httpx2_stub
 
-_client_module = importlib.import_module("custom_components.lexus_au.api.client")
-_brands_module = importlib.import_module("custom_components.lexus_au.api.brands")
-_auth_module = importlib.import_module("custom_components.lexus_au.api.auth")
-_exceptions_module = importlib.import_module("custom_components.lexus_au.api.exceptions")
+_client_module = importlib.import_module("custom_components.lexus_toyota_au.api.client")
+_brands_module = importlib.import_module("custom_components.lexus_toyota_au.api.brands")
+_auth_module = importlib.import_module("custom_components.lexus_toyota_au.api.auth")
+_exceptions_module = importlib.import_module("custom_components.lexus_toyota_au.api.exceptions")
 LexusAUBaseClient = _client_module.LexusAUBaseClient
 LexusAUProtocolError = _client_module.LexusAUProtocolError
 LexusAURequestError = _client_module.LexusAURequestError
 LexusAUAuthError = _exceptions_module.LexusAUAuthError
+LexusAUOTPChannelRequired = _exceptions_module.LexusAUOTPChannelRequired
 get_brand_profile = _brands_module.get_brand_profile
 
 
@@ -80,9 +82,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(brand=brand):
                 client = self.create_client()
                 client._brand_profile = get_brand_profile(brand)
-                client._http = SimpleNamespace(
-                    post=AsyncMock(return_value=SimpleNamespace(status_code=200))
-                )
+                client._http = SimpleNamespace(post=AsyncMock(return_value=SimpleNamespace(status_code=200)))
 
                 with patch.object(
                     _client_module.httpx,
@@ -108,18 +108,14 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                 client._brand_profile = get_brand_profile(brand)
                 client._auth_state = None
                 client._pending_otp = None
-                client._http = SimpleNamespace(
-                    post=AsyncMock()
-                )
+                client._http = SimpleNamespace(post=AsyncMock())
                 with patch.object(
                     _client_module.httpx,
                     "codes",
                     SimpleNamespace(OK=200, FOUND=302, SEE_OTHER=303),
                     create=True,
                 ):
-                    client._http.post.return_value = SimpleNamespace(
-                        status_code=200, json=lambda: {"tokenId": "token-id"}
-                    )
+                    client._http.post.return_value = SimpleNamespace(status_code=200, json=lambda: {"tokenId": "token-id"})
                     token_id = await client._async_perform_callback_authentication()
                     self.assertEqual(token_id, "token-id")
                     self.assertEqual(
@@ -134,19 +130,13 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                     )
                     code = await client._async_perform_callback_authorization("token-id", "challenge")
                     self.assertEqual(code, "auth-code")
-                    self.assertTrue(
-                        client._http.post.call_args.args[0].startswith(
-                            f"{host}/oauth2/realms/root/realms/tmca/authorize?"
-                        )
-                    )
+                    self.assertTrue(client._http.post.call_args.args[0].startswith(f"{host}/oauth2/realms/root/realms/tmca/authorize?"))
 
                     client._http.post.return_value = SimpleNamespace(
                         status_code=200,
                         json=lambda: {"access_token": "access-token"},
                     )
-                    payload = await client._async_perform_obtain_access_token(
-                        "auth-code", "verifier"
-                    )
+                    payload = await client._async_perform_obtain_access_token("auth-code", "verifier")
                     self.assertEqual(payload, {"access_token": "access-token"})
                     self.assertEqual(
                         client._http.post.call_args.args[0],
@@ -177,9 +167,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         await client.async_refresh_remote_status()
 
         request = client._async_api_request.await_args
-        self.assertEqual(
-            request.args, ("POST", "/v1/remote/route/refresh-status")
-        )
+        self.assertEqual(request.args, ("POST", "/v1/remote/route/refresh-status"))
         self.assertEqual(request.kwargs["json_body"], {"autoFixPopup": False})
 
     async def test_selected_vehicle_validation_uses_only_route_status(self) -> None:
@@ -204,9 +192,8 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client = self.create_client()
         client._token = SimpleNamespace(should_refresh=True, refresh_token="refresh-token")
         client._allow_full_login = False
-        client._async_refresh_tokens = AsyncMock(
-            side_effect=LexusAUAuthError("refresh token expired")
-        )
+        client._token_refresh_callback = None
+        client._async_refresh_tokens = AsyncMock(side_effect=LexusAUAuthError("refresh token expired"))
         client._async_full_login = AsyncMock()
 
         with self.assertRaises(LexusAUAuthError):
@@ -214,6 +201,100 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
         client._async_refresh_tokens.assert_awaited_once_with("refresh-token")
         client._async_full_login.assert_not_awaited()
+
+    async def test_refresh_persists_rotated_refresh_token(self) -> None:
+        client = object.__new__(LexusAUBaseClient)
+        client._brand_profile = get_brand_profile("lexus")
+        client._token = _client_module.LexusAUToken(
+            access_token="old-access",
+            id_token="old-id",
+            refresh_token="old-refresh",
+            subject="account",
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+        client._token_refresh_callback = Mock()
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "access_token": "new-access",
+                        "id_token": "new-id",
+                        "refresh_token": "new-refresh",
+                        "expires_in": 3600,
+                    },
+                )
+            )
+        )
+
+        with (
+            patch.object(
+                _client_module.httpx,
+                "codes",
+                SimpleNamespace(OK=200),
+                create=True,
+            ),
+            patch.object(_client_module, "_decode_jwt_claim", return_value="account"),
+        ):
+            await client._async_refresh_tokens("old-refresh")
+
+        self.assertEqual(client._token.refresh_token, "new-refresh")
+        client._token_refresh_callback.assert_called_once_with(client._token)
+
+    async def test_otp_channel_callback_pauses_and_submits_selected_choice(self) -> None:
+        client = object.__new__(_auth_module.LexusAUClient)
+        client._auth_state = None
+        client._pending_otp = None
+        client._selected_otp_channel = None
+        client._brand_profile = get_brand_profile("lexus")
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "authId": "redacted",
+                        "callbacks": [
+                            {
+                                "type": "ChoiceCallback",
+                                "output": [
+                                    {
+                                        "name": "prompt",
+                                        "value": "choose how to verify account",
+                                    },
+                                    {
+                                        "name": "choices",
+                                        "value": ["Phone", "Email"],
+                                    },
+                                    {"name": "defaultChoice", "value": 0},
+                                ],
+                                "input": [{"name": "IDToken3", "value": 0}],
+                            }
+                        ],
+                    },
+                )
+            )
+        )
+
+        with patch.object(
+            _auth_module.httpx,
+            "codes",
+            SimpleNamespace(OK=200),
+            create=True,
+        ):
+            with self.assertRaises(LexusAUOTPChannelRequired) as raised:
+                await client._async_perform_callback_authentication()
+
+            self.assertEqual(raised.exception.choices, ("Phone", "Email"))
+            client.async_test_connection = AsyncMock(return_value=[])
+            await client.async_select_otp_channel("Email")
+            client._http.post.return_value = SimpleNamespace(
+                status_code=200,
+                json=lambda: {"tokenId": "token-id"},
+            )
+
+            self.assertEqual(await client._async_perform_callback_authentication(), "token-id")
+            submitted_payload = client._http.post.call_args.kwargs["json"]
+            self.assertEqual(submitted_payload["callbacks"][0]["input"][0]["value"], 1)
 
     async def test_realtime_status_uses_device_id_and_polls_pending_result(self) -> None:
         client = self.create_client()
@@ -237,9 +318,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("device-id", route_headers)
         self.assertNotIn("X-CORRELATION-ID", route_headers)
 
-        with patch.object(
-            _client_module.asyncio, "sleep", new_callable=AsyncMock
-        ) as sleep:
+        with patch.object(_client_module.asyncio, "sleep", new_callable=AsyncMock) as sleep:
             result = await client.async_get_realtime_electric_status()
 
         self.assertEqual(
@@ -257,10 +336,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(
-            [
-                request.kwargs["profile"]
-                for request in client._async_api_request.await_args_list
-            ],
+            [request.kwargs["profile"] for request in client._async_api_request.await_args_list],
             ["realtime", "route", "route"],
         )
         self.assertEqual(
@@ -291,9 +367,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_realtime_failure_falls_back_to_standard_status(self) -> None:
         client = self.create_client()
-        client.async_get_realtime_electric_status = AsyncMock(
-            side_effect=LexusAURequestError("realtime request failed")
-        )
+        client.async_get_realtime_electric_status = AsyncMock(side_effect=LexusAURequestError("realtime request failed"))
         client._async_api_request = AsyncMock(return_value={"payload": {}})
         extras = {}
 
@@ -306,12 +380,8 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fast_electric_status_skips_realtime_post_and_poll(self) -> None:
         client = self.create_client()
-        client.async_get_realtime_electric_status = AsyncMock(
-            side_effect=AssertionError("realtime status should be deferred")
-        )
-        client._async_api_request = AsyncMock(
-            return_value={"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}}
-        )
+        client.async_get_realtime_electric_status = AsyncMock(side_effect=AssertionError("realtime status should be deferred"))
+        client._async_api_request = AsyncMock(return_value={"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}})
         extras = {}
 
         await client._optional_electric_status(extras, use_realtime=False)
@@ -360,9 +430,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_negative_fallback_electric_status_is_discarded(self) -> None:
         client = self.create_client()
-        client.async_get_realtime_electric_status = AsyncMock(
-            side_effect=LexusAURequestError("realtime request failed")
-        )
+        client.async_get_realtime_electric_status = AsyncMock(side_effect=LexusAURequestError("realtime request failed"))
         client._async_api_request = AsyncMock(
             return_value={
                 "payload": {
