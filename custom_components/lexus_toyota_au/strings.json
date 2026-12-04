@@ -1,0 +1,250 @@
+{
+  "title": "Lexus / Toyota Connected AU",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect vehicle account",
+        "description": "Choose Toyota or Lexus, then enter your connected-services account details. Vehicles will be discovered automatically.",
+        "data": {
+          "brand": "Vehicle brand",
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "otp": {
+        "title": "Verify vehicle account",
+        "description": "Enter the one-time password sent using your selected method. Choose a new code to restart authentication, or cancel to stop.",
+        "data": {
+          "otp": "One-time password",
+          "otp_action": "Authentication action"
+        }
+      },
+      "otp_channel": {
+        "title": "Choose verification method",
+        "description": "Choose how Toyota or Lexus should send the one-time password.",
+        "data": {
+          "otp_channel": "Code delivery method",
+          "otp_action": "Authentication action"
+        }
+      },
+      "vehicle": {
+        "title": "Select vehicle",
+        "description": "Select the vehicle to add.",
+        "data": {
+          "vin": "Vehicle"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Authentication failed.",
+      "invalid_otp": "The one-time password was rejected. Check the code and try again.",
+      "cannot_connect": "Unable to connect to Lexus / Toyota Connected AU.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "reauth_successful": "Re-authentication successful.",
+      "authentication_cancelled": "Authentication was cancelled.",
+      "otp_session_expired": "The authentication session expired. Start again.",
+      "vehicle_selection_expired": "The vehicle-selection session expired. Start again.",
+      "no_vehicles": "No vehicles were found for this account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lexus / Toyota Connected AU options",
+        "data": {
+          "refresh_interval_seconds": "Refresh interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "refresh_vehicle": {
+        "name": "Refresh vehicle"
+      },
+      "wake_vehicle": {
+        "name": "Wake vehicle"
+      },
+      "lock_doors": {
+        "name": "Lock doors"
+      },
+      "unlock_doors": {
+        "name": "Unlock doors"
+      },
+      "flash_hazards": {
+        "name": "Flash hazards"
+      },
+      "engine_start": {
+        "name": "Engine start"
+      },
+      "engine_stop": {
+        "name": "Engine stop"
+      },
+      "lock_boot_trial": {
+        "name": "Lock boot"
+      },
+      "unlock_boot_trial": {
+        "name": "Unlock boot"
+      },
+      "flash_headlights_trial": {
+        "name": "Headlights"
+      },
+      "sound_horn_trial": {
+        "name": "Horn"
+      },
+      "buzzer_warning_trial": {
+        "name": "Buzzer"
+      }
+    },
+    "binary_sensor": {
+      "driver_side_door": {
+        "name": "Driver side door"
+      },
+      "passenger_side_door": {
+        "name": "Passenger side door"
+      },
+      "rear_driver_side_door": {
+        "name": "Rear driver side door"
+      },
+      "rear_passenger_side_door": {
+        "name": "Rear passenger side door"
+      },
+      "driver_side_window": {
+        "name": "Driver side window"
+      },
+      "passenger_side_window": {
+        "name": "Passenger side window"
+      },
+      "rear_driver_side_window": {
+        "name": "Rear driver side window"
+      },
+      "rear_passenger_side_window": {
+        "name": "Rear passenger side window"
+      },
+      "boot": {
+        "name": "Boot"
+      },
+      "bonnet": {
+        "name": "Bonnet"
+      },
+      "moonroof": {
+        "name": "Moonroof"
+      },
+      "engine_running": {
+        "name": "Engine running"
+      },
+      "maintenance_required": {
+        "name": "Maintenance required"
+      }
+    },
+    "device_tracker": {
+      "vehicle_location": {
+        "name": "Vehicle location"
+      }
+    },
+    "lock": {
+      "vehicle_lock": {
+        "name": "Vehicle lock"
+      }
+    },
+    "switch": {
+      "vehicle_engine": {
+        "name": "Vehicle engine"
+      }
+    },
+    "sensor": {
+      "last_vehicle_update": {
+        "name": "Last vehicle update"
+      },
+      "last_location_update": {
+        "name": "Last location update"
+      },
+      "climate_temperature_setpoint": {
+        "name": "Climate temperature setpoint"
+      },
+      "interior_temperature": {
+        "name": "Interior temperature"
+      },
+      "location_name": {
+        "name": "Location name"
+      },
+      "fuel_level": {
+        "name": "Fuel level"
+      },
+      "total_range": {
+        "name": "Total range"
+      },
+      "ev_range": {
+        "name": "Electric range"
+      },
+      "ev_range_with_climate": {
+        "name": "Electric range with climate control"
+      },
+      "battery_level": {
+        "name": "EV battery level"
+      },
+      "remaining_charge_time": {
+        "name": "Remaining charge time"
+      },
+      "plug_status": {
+        "name": "Plug status code"
+      },
+      "plug_status_state": {
+        "name": "Plug status"
+      },
+      "plug_in_history": {
+        "name": "Plug-in history code"
+      },
+      "connector_status": {
+        "name": "Connector status code"
+      },
+      "connector_status_state": {
+        "name": "Connector status"
+      },
+      "distance_to_empty": {
+        "name": "Fuel range"
+      },
+      "next_service_distance": {
+        "name": "Distance to next service"
+      },
+      "service_due": {
+        "name": "Service due status"
+      },
+      "odometer": {
+        "name": "Odometer"
+      },
+      "trip_a": {
+        "name": "Trip A"
+      },
+      "trip_b": {
+        "name": "Trip B"
+      },
+      "vehicle_speed": {
+        "name": "Vehicle speed"
+      },
+      "caution_count": {
+        "name": "Caution count"
+      },
+      "front_left_tire_pressure": {
+        "name": "Front left tyre pressure"
+      },
+      "front_right_tire_pressure": {
+        "name": "Front right tyre pressure"
+      },
+      "rear_left_tire_pressure": {
+        "name": "Rear left tyre pressure"
+      },
+      "rear_right_tire_pressure": {
+        "name": "Rear right tyre pressure"
+      },
+      "spare_tire_pressure": {
+        "name": "Spare tyre pressure"
+      },
+      "last_tire_pressure_update": {
+        "name": "Last tyre pressure update"
+      }
+    }
+  }
+}
