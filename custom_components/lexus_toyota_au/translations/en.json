@@ -13,9 +13,18 @@
       },
       "otp": {
         "title": "Verify vehicle account",
-        "description": "Enter the one-time password sent by Toyota or Lexus to complete authentication.",
+        "description": "Enter the one-time password sent using your selected method. Choose a new code to restart authentication, or cancel to stop.",
         "data": {
-          "otp": "One-time password"
+          "otp": "One-time password",
+          "otp_action": "Authentication action"
+        }
+      },
+      "otp_channel": {
+        "title": "Choose verification method",
+        "description": "Choose how Toyota or Lexus should send the one-time password.",
+        "data": {
+          "otp_channel": "Code delivery method",
+          "otp_action": "Authentication action"
         }
       },
       "vehicle": {
@@ -34,6 +43,7 @@
     },
     "abort": {
       "reauth_successful": "Re-authentication successful.",
+      "authentication_cancelled": "Authentication was cancelled.",
       "otp_session_expired": "The authentication session expired. Start again.",
       "vehicle_selection_expired": "The vehicle-selection session expired. Start again.",
       "no_vehicles": "No vehicles were found for this account."

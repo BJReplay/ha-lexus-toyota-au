@@ -16,6 +16,7 @@ from .api.client import generate_device_id
 from .api.exceptions import (
     LexusAUAuthError,
     LexusAUInvalidOTPError,
+    LexusAUOTPChannelRequired,
     LexusAUOTPRequired,
     LexusAURequestError,
 )
@@ -23,9 +24,11 @@ from .api.models import LexusAUVehicleOverview
 from .const import (
     CONF_BRAND,
     CONF_DEVICE_ID,
+    CONF_OTP_CHANNEL,
     CONF_REFRESH_INTERVAL_SECONDS,
     CONF_TOKEN,
     CONF_VIN,
+    DEFAULT_OTP_CHANNEL,
     DEFAULT_REFRESH_INTERVAL_SECONDS,
     DOMAIN,
     MIN_REFRESH_INTERVAL_SECONDS,
@@ -34,6 +37,10 @@ from .token_storage import export_token
 
 LOGGER = logging.getLogger(__name__)
 CONF_OTP = "otp"
+CONF_OTP_ACTION = "otp_action"
+OTP_ACTION_SUBMIT = "submit"
+OTP_ACTION_NEW_CODE = "new_code"
+OTP_ACTION_CANCEL = "cancel"
 
 
 class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore
@@ -48,16 +55,13 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         self._auth_client: LexusAUClient | None = None
         self._pending_data: dict[str, Any] | None = None
         self._vehicles: dict[str, LexusAUVehicleOverview] = {}
+        self._otp_channel_choices: tuple[str, ...] = ()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip().lower()
-            brand = (
-                self._reauth_entry.data.get(CONF_BRAND, DEFAULT_BRAND)
-                if self._reauth_entry
-                else user_input[CONF_BRAND]
-            )
+            brand = self._reauth_entry.data.get(CONF_BRAND, DEFAULT_BRAND) if self._reauth_entry else user_input[CONF_BRAND]
             get_brand_profile(brand)
             device_id = self._reauth_entry.data.get(CONF_DEVICE_ID, generate_device_id()) if self._reauth_entry else generate_device_id()
             self._pending_data = {
@@ -66,6 +70,8 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
                 CONF_PASSWORD: user_input[CONF_PASSWORD],
                 CONF_DEVICE_ID: device_id,
             }
+            if self._reauth_entry:
+                self._pending_data[CONF_OTP_CHANNEL] = self._reauth_entry.data.get(CONF_OTP_CHANNEL, DEFAULT_OTP_CHANNEL)
             self._auth_client = LexusAUClient(
                 username=email,
                 password=user_input[CONF_PASSWORD],
@@ -74,6 +80,9 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
             )
             try:
                 vehicles = await self._auth_client.async_get_vehicles()
+            except LexusAUOTPChannelRequired as err:
+                self._otp_channel_choices = err.choices
+                return await self.async_step_otp_channel()
             except LexusAUOTPRequired:
                 return await self.async_step_otp()
             except LexusAUAuthError:
@@ -108,25 +117,134 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         if self._auth_client is None or self._pending_data is None:
             return self.async_abort(reason="otp_session_expired")
         if user_input is not None:
-            try:
-                result = await self._auth_client.async_submit_otp(user_input[CONF_OTP])
-                vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
-            except (LexusAUOTPRequired, LexusAUInvalidOTPError):
+            action = user_input.get(CONF_OTP_ACTION, OTP_ACTION_SUBMIT)
+            if action == OTP_ACTION_CANCEL:
+                await self._async_close_auth_client()
+                return self.async_abort(reason="authentication_cancelled")
+            if action == OTP_ACTION_NEW_CODE:
+                return await self._async_restart_authentication()
+            if not (otp := user_input.get(CONF_OTP, "").strip()):
                 errors["base"] = "invalid_otp"
+            else:
+                try:
+                    result = await self._auth_client.async_submit_otp(otp)
+                    vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
+                except LexusAUOTPChannelRequired as err:
+                    self._otp_channel_choices = err.choices
+                    return await self.async_step_otp_channel()
+                except (LexusAUOTPRequired, LexusAUInvalidOTPError):
+                    errors["base"] = "invalid_otp"
+                except LexusAUAuthError:
+                    errors["base"] = "invalid_auth"
+                except (LexusAURequestError, httpx.HTTPError):
+                    errors["base"] = "cannot_connect"
+                except Exception:
+                    LOGGER.exception("Unexpected Lexus AU OTP-flow failure")
+                    errors["base"] = "unknown"
+                else:
+                    return await self._async_handle_vehicles(vehicles)
+        return self.async_show_form(
+            step_id="otp",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_OTP): str,
+                    vol.Required(CONF_OTP_ACTION, default=OTP_ACTION_SUBMIT): vol.In(
+                        {
+                            OTP_ACTION_SUBMIT: "Submit code",
+                            OTP_ACTION_NEW_CODE: "Request a new code",
+                            OTP_ACTION_CANCEL: "Cancel authentication",
+                        }
+                    ),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_otp_channel(self, user_input: dict[str, Any] | None = None) -> Any:
+        errors: dict[str, str] = {}
+        if self._auth_client is None or self._pending_data is None or not self._otp_channel_choices:
+            return self.async_abort(reason="otp_session_expired")
+        if user_input is not None:
+            action = user_input.get(CONF_OTP_ACTION, "continue")
+            if action == OTP_ACTION_CANCEL:
+                await self._async_close_auth_client()
+                return self.async_abort(reason="authentication_cancelled")
+            if action == OTP_ACTION_NEW_CODE:
+                return await self._async_restart_authentication()
+            channel = user_input[CONF_OTP_CHANNEL]
+            self._pending_data[CONF_OTP_CHANNEL] = channel
+            try:
+                result = await self._auth_client.async_select_otp_channel(channel)
+                vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
+            except LexusAUOTPChannelRequired as err:
+                self._otp_channel_choices = err.choices
+                return await self.async_step_otp_channel()
+            except LexusAUOTPRequired:
+                return await self.async_step_otp()
             except LexusAUAuthError:
                 errors["base"] = "invalid_auth"
             except (LexusAURequestError, httpx.HTTPError):
                 errors["base"] = "cannot_connect"
             except Exception:
-                LOGGER.exception("Unexpected Lexus AU OTP-flow failure")
+                LOGGER.exception("Unexpected Lexus AU OTP-channel-flow failure")
                 errors["base"] = "unknown"
             else:
                 return await self._async_handle_vehicles(vehicles)
+        stored_channel = self._pending_data.get(
+            CONF_OTP_CHANNEL,
+            self._reauth_entry.data.get(CONF_OTP_CHANNEL, DEFAULT_OTP_CHANNEL) if self._reauth_entry else DEFAULT_OTP_CHANNEL,
+        )
+        default_channel = stored_channel.casefold() if isinstance(stored_channel, str) else DEFAULT_OTP_CHANNEL
+        choices = {choice.casefold(): choice for choice in self._otp_channel_choices}
+        if default_channel not in choices:
+            default_channel = DEFAULT_OTP_CHANNEL if DEFAULT_OTP_CHANNEL in choices else next(iter(choices))
         return self.async_show_form(
-            step_id="otp",
-            data_schema=vol.Schema({vol.Required(CONF_OTP): str}),
+            step_id="otp_channel",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_OTP_CHANNEL, default=default_channel): vol.In(choices),
+                    vol.Required(CONF_OTP_ACTION, default="continue"): vol.In(
+                        {
+                            "continue": "Continue",
+                            OTP_ACTION_NEW_CODE: "Request a new code",
+                            OTP_ACTION_CANCEL: "Cancel authentication",
+                        }
+                    ),
+                }
+            ),
             errors=errors,
         )
+
+    async def _async_restart_authentication(self) -> Any:
+        if self._pending_data is None:
+            return self.async_abort(reason="otp_session_expired")
+        data = self._pending_data
+        await self._async_close_auth_client()
+        self._otp_channel_choices = ()
+        self._auth_client = LexusAUClient(
+            username=data[CONF_EMAIL],
+            password=data[CONF_PASSWORD],
+            device_id=data[CONF_DEVICE_ID],
+            brand=data[CONF_BRAND],
+        )
+        try:
+            vehicles = await self._auth_client.async_get_vehicles()
+        except LexusAUOTPChannelRequired as err:
+            self._otp_channel_choices = err.choices
+            return await self.async_step_otp_channel()
+        except LexusAUOTPRequired:
+            return await self.async_step_otp()
+        except LexusAUAuthError:
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "invalid_auth"})
+        except (LexusAURequestError, httpx.HTTPError):
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "cannot_connect"})
+        except Exception:
+            LOGGER.exception("Unexpected Lexus AU OTP restart failure")
+            await self._async_close_auth_client()
+            return self._show_user_form({"base": "unknown"})
+        return await self._async_handle_vehicles(vehicles)
 
     async def _async_handle_vehicles(self, vehicles: list[LexusAUVehicleOverview]) -> Any:
         if not vehicles:
@@ -217,6 +335,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
             CONF_EMAIL: self._default_email,
             CONF_PASSWORD: password,
             CONF_DEVICE_ID: device_id,
+            CONF_OTP_CHANNEL: entry_data.get(CONF_OTP_CHANNEL, DEFAULT_OTP_CHANNEL),
         }
         self._auth_client = LexusAUClient(
             username=self._default_email,
@@ -227,6 +346,9 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         try:
             vehicles = await self._auth_client.async_get_vehicles()
             return await self._async_handle_vehicles(vehicles)
+        except LexusAUOTPChannelRequired as err:
+            self._otp_channel_choices = err.choices
+            return await self.async_step_otp_channel()
         except LexusAUOTPRequired:
             return await self.async_step_otp()
         except LexusAUAuthError:

@@ -96,6 +96,14 @@ Then restart Home Assistant and add `Lexus / Toyota Connected AU` from `Settings
 - A Toyota or Lexus vehicle/account with the relevant connected services enabled
 - Your VIN, if you have more than one vehicle in your account
 
+## Authentication and one-time codes
+
+The integration saves and refreshes its authentication tokens so it can normally restore the session after Home Assistant restarts. If the service rejects an expired or revoked refresh token, Home Assistant will ask you to authenticate again.
+
+When Toyota or Lexus asks for a one-time code, choose a delivery method if the account offers one. Phone is the default; the last method you selected is preselected the next time authentication is needed. Enter the code sent using that method.
+
+If a code expires or does not arrive, choose **Request a new code** to restart authentication and request another challenge. Choose **Cancel authentication** to close the current flow; the integration will still need successful reauthentication before it can resume.
+
 ## Notes for contributors
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
