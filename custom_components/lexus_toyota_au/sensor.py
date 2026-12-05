@@ -37,9 +37,15 @@ class LexusAUSensorDescription(SensorEntityDescription):
 SENSORS: tuple[LexusAUSensorDescription, ...] = (
     LexusAUSensorDescription(
         key="last_vehicle_update",
-        translation_key="last_vehicle_update",
+        translation_key="vehicle_data_timestamp",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_attr="last_vehicle_update",
+    ),
+    LexusAUSensorDescription(
+        key="last_successful_integration_update",
+        translation_key="last_successful_integration_update",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_attr="fetched_at",
     ),
     LexusAUSensorDescription(
         key="last_location_update",

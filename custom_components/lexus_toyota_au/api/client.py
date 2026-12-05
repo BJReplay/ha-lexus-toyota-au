@@ -177,12 +177,15 @@ class LexusAUBaseClient:
             )
         await asyncio.gather(*calls)
         merged = route_status
-        for key in ("telemetry", "electric_status", "engine_status"):
+        for key in ("telemetry", "electric_status"):
             if key in extras:
                 merged = _merge_payload_sections(merged, extras[key])
         return LexusAUSnapshot(
             vehicle=vehicle,
-            status=LexusAUStatus.from_payload(merged),
+            status=LexusAUStatus.from_payload(
+                merged,
+                engine_payload=extras.get("engine_status"),
+            ),
             account=account,
             climate_settings=(LexusAUClimateSettings.from_payload(extras["climate_settings"]) if "climate_settings" in extras else None),
             ac_reservations=extras.get("ac_reservation"),

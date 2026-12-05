@@ -155,8 +155,11 @@
       }
     },
     "sensor": {
-      "last_vehicle_update": {
-        "name": "Last vehicle update"
+      "vehicle_data_timestamp": {
+        "name": "Vehicle data timestamp"
+      },
+      "last_successful_integration_update": {
+        "name": "Last successful integration update"
       },
       "last_location_update": {
         "name": "Last location update"
