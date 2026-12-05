@@ -232,9 +232,14 @@ class LexusAUStatus:
         return "Unknown" if self.connector_status is not None else None
 
     @classmethod
-    def from_payload(cls, payload: dict[str, Any]) -> LexusAUStatus:
+    def from_payload(
+        cls,
+        payload: dict[str, Any],
+        *,
+        engine_payload: dict[str, Any] | None = None,
+    ) -> LexusAUStatus:
         data = _payload(payload)
-        latitude, longitude = _location(data)
+        latitude, longitude, location_display_name, location_updated_at = _location_details(data)
         doors = _door_states(data)
         trip_a = _trip(data, "Trip A", "tripA")
         trip_b = _trip(data, "Trip B", "tripB")
@@ -248,8 +253,8 @@ class LexusAUStatus:
             fetched_at=datetime.now(UTC),
             latitude=latitude,
             longitude=longitude,
-            location_display_name=_string(data, "displayName", "locationName"),
-            location_updated_at=_timestamp(data, "locationAcquisitionDatetime", "lastTimestamp"),
+            location_display_name=location_display_name,
+            location_updated_at=location_updated_at,
             fuel_level=_number(data, "fuelLevel", "fugage")[0],
             fuel_level_unit=_number(data, "fuelLevel", "fugage")[1],
             distance_to_empty=_number(data, "distanceToEmpty", "rage")[0],
@@ -278,7 +283,7 @@ class LexusAUStatus:
             tire_pressure_updated_at=_timestamp(data, "tirePressureTimestamp"),
             last_vehicle_update=_timestamp(data, "lastTimestamp", "occurrenceDate", "acquisitionDatetime"),
             caution_count=_int(data, "cautionOverallCount"),
-            engine_running=_engine_state(data),
+            engine_running=_engine_state(engine_payload) if engine_payload else None,
             battery_level=_nonnegative_number(data, "chargeRemainingAmount"),
             ev_range=ev_range,
             ev_range_with_climate=_nonnegative_number(data, "evDistanceAC"),
@@ -405,12 +410,40 @@ def _timestamp(data: dict[str, Any], *keys: str) -> datetime | None:
         return None
 
 
-def _location(data: dict[str, Any]) -> tuple[float | None, float | None]:
+def _location_details(
+    data: dict[str, Any],
+) -> tuple[float | None, float | None, str | None, datetime | None]:
+    """Return fields from an explicitly identified location object."""
     for item in _collect_objects(data):
-        lat, lon = item.get("latitude"), item.get("longitude")
-        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-            return float(lat), float(lon)
-    return None, None
+        for key in ("vehicleLocation", "location"):
+            location = item.get(key)
+            if not isinstance(location, dict):
+                continue
+            latitude = _coordinate(location.get("latitude"))
+            longitude = _coordinate(location.get("longitude"))
+            if latitude is None or longitude is None:
+                continue
+            return (
+                latitude,
+                longitude,
+                _first_string(location, "displayName", "locationName"),
+                _timestamp(location, "locationAcquisitionDatetime", "lastTimestamp"),
+            )
+    return None, None, None, None
+
+
+def _coordinate(value: Any) -> float | None:
+    """Parse a numeric coordinate supplied as a number or string."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
 
 
 def _trip(data: dict[str, Any], section_name: str, direct_key: str) -> tuple[float | None, str | None]:
