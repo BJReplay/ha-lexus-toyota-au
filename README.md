@@ -1,17 +1,24 @@
 # Lexus / Toyota AU integration for Home Assistant
 
 <p align="center">
-  <img src="/images/Lexus-Logo.png" alt="Lexus logo" height="44" />
+  <img src="https://github.com/BJReplay/ha-lexus-toyota-au/blob/main/images/Lexus-Logo.png?raw=true" alt="Lexus logo" height="44" />
   &nbsp;&nbsp;&nbsp;
-  <img src="/images/Toyota-Logo.png" alt="Toyota logo" height="44" />
+  <img src="https://github.com/BJReplay/ha-lexus-toyota-au/blob/main/images/Toyota-Logo.png?raw=true" alt="Toyota logo" height="44" />
   &nbsp;&nbsp;&nbsp;
-  <img src="/images/ha.jpg" alt="Home Assistant logo" height="44" />
+  <img src="https://github.com/BJReplay/ha-lexus-toyota-au/blob/main/images/ha.jpg?raw=true" alt="Home Assistant logo" height="44" />
 </p>
 
-[![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/) ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge) ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
-
+[![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/)
+![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge)
+![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
+[![GitHub Release](https://img.shields.io/github/v/release/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
+[![hacs_downloads](https://img.shields.io/github/downloads/BJReplay/ha-lexus-toyota-au/latest/total?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
+[![GitHub License](https://img.shields.io/github/license/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au?tab=Apache-2.0-1-ov-file)
+[![GitHub commit activity](https://img.shields.io/github/commit-activity/y/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
+[![Maintenance](https://img.shields.io/maintenance/yes/2026?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
+<!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
-
+<!-- ha-marketplace:exclude-end -->
 This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, or via Google Home, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
@@ -49,7 +56,7 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 - Flash hazards from a dashboard tile to find the car in a crowded car park.
 - Export explicit `Lock doors` and `Unlock doors` buttons through Home Assistant to HomeKit or Google Home.
 - Build a morning scene that puts vehicle status next to weather, driveway presence, and charging information.
-
+<!-- ha-marketplace:exclude-start -->
 ## Install with Marketplace
 
 Marketplace is the recommended path.
@@ -60,7 +67,7 @@ Marketplace is the recommended path.
 4. Paste in `https://github.com/BJReplay/ha-lexus-toyota-au`.
 5. Install `Lexus / Toyota Connected AU`.
 6. Choose Toyota or Lexus, then enter that brand's connected-services account details.
-
+<!-- ha-marketplace:exclude-end -->
 ### Disabled Sensors
 
 Some sensors are installed as disabled by default:
@@ -79,7 +86,7 @@ After setup, start with:
 2. `Lock doors`
 3. `Unlock doors`
 4. Sensor and binary sensor checks on your Lexus device page
-
+<!-- ha-marketplace:exclude-start -->
 ## Manual install
 
 If you prefer not to use Marketplace, copy `custom_components/lexus_toyota_au` into your Home Assistant config directory under:
@@ -89,7 +96,7 @@ custom_components/lexus_toyota_au
 ```
 
 Then restart Home Assistant and add `Lexus / Toyota Connected AU` from `Settings -> Devices & Services`.
-
+<!-- ha-marketplace:exclude-end -->
 ## What you need
 
 - Home Assistant
@@ -103,13 +110,13 @@ The integration saves and refreshes its authentication tokens so it can normally
 When Toyota or Lexus asks for a one-time code, choose a delivery method if the account offers one. Phone is the default; the last method you selected is preselected the next time authentication is needed. Enter the code sent using that method.
 
 If a code expires or does not arrive, choose **Request a new code** to restart authentication and request another challenge. Choose **Cancel authentication** to close the current flow; the integration will still need successful reauthentication before it can resume.
-
+<!-- ha-marketplace:exclude-start -->
 ## Notes for contributors
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
 - If you can confirm or refine the current properties (such as Connector status code, Plug status code) on additional Lexus or Toyota AU models, issues and pull requests are useful.
 - This is an AU only integration - the underlying end points are AU only, and differ from North America and Europe in authentication, end points, and API.
-
+<!-- ha-marketplace:exclude-end -->
 ## Legal and safety
 
 - This is an unofficial community project. It is not affiliated with, endorsed by, or supported by Lexus, Toyota Motor Corporation, Toyota Connected, Home Assistant, Nabu Casa, the Open Home Foundation, or their affiliates.

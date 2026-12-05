@@ -1,10 +1,18 @@
 {
   "domain": "lexus_toyota_au",
   "name": "Lexus / Toyota Connected AU",
+  "categories": [
+    "vehicles_transport.cars_evs",
+    "energy.ev_charging",
+    "presence_location.trackers"
+  ],
   "codeowners": [
     "@BJReplay"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "documentation": "https://github.com/BJReplay/ha-lexus-toyota-au#readme",
   "integration_type": "service",
   "iot_class": "cloud_polling",
