@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import IntFlag, StrEnum
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import test_config_flow  # Reuse the repository's optional-dependency stubs.
 
@@ -139,6 +139,7 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         client.async_get_climate_settings = AsyncMock()
         client.async_set_climate_settings = AsyncMock()
         client.async_get_snapshot = AsyncMock()
+        client.async_refresh_remote_status = AsyncMock()
         entry = SimpleNamespace(entry_id="test-entry", options={}, async_on_unload=Mock(), async_start_reauth=Mock())
         coordinator = coordinator_class(SimpleNamespace(async_create_task=asyncio.create_task), entry, client)
         coordinator.data = _models.LexusAUSnapshot(
@@ -324,9 +325,14 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         coordinator.async_set_updated_data(replace(coordinator.data, climate_settings=None))
         self.assertTrue(all(not entity.available for entity in added))
 
-    async def test_application_serializes_with_full_polling_and_new_edits(self):
-        for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):
-            with self.subTest(coordinator=coordinator_class.__name__):
+    async def test_application_serializes_with_polling_manual_refresh_and_new_edits(self):
+        cases = (
+            (coordinator_class, manual_refresh)
+            for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator)
+            for manual_refresh in (False, True)
+        )
+        for coordinator_class, manual_refresh in cases:
+            with self.subTest(coordinator=coordinator_class.__name__, manual_refresh=manual_refresh):
                 coordinator = self.create_coordinator(coordinator_class)
                 await coordinator.async_stage_climate_preferences({"temperature": 21.5})
                 poll_entered, finish_poll = asyncio.Event(), asyncio.Event()
@@ -345,8 +351,11 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
                     await finish_put.wait()
 
                 async def poll():
-                    result = await coordinator._async_update_data()
-                    coordinator.async_set_updated_data(result)
+                    if manual_refresh:
+                        await coordinator.async_refresh_vehicle()
+                    else:
+                        result = await coordinator._async_update_data()
+                        coordinator.async_set_updated_data(result)
 
                 coordinator.client.async_get_snapshot.side_effect = fetch
                 coordinator.client.async_get_climate_settings.side_effect = [fresh, confirmed]
@@ -362,3 +371,126 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(coordinator.data.climate_settings.temperature, 21.5)
                 self.assertEqual(coordinator.climate_settings.preference_value("front_driver_seat"), "heat")
                 self.assertEqual(coordinator.pending_climate_count, 1)
+
+    async def test_first_and_subsequent_automatic_polls_use_standard_electric_status(self):
+        for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):
+            with self.subTest(coordinator=coordinator_class.__name__):
+                coordinator = self.create_coordinator(coordinator_class)
+                snapshot = replace(coordinator.data, vehicle=replace(coordinator.data.vehicle, ev_vehicle=True))
+                coordinator.client.async_get_snapshot.return_value = snapshot
+                coordinator.data = None
+
+                for _ in range(3):
+                    if isinstance(coordinator, _live_coordinator.LexusAULiveCoordinator):
+                        coordinator._last_full_refresh_monotonic = None
+                    coordinator.async_set_updated_data(await coordinator._async_update_data())
+
+                self.assertEqual(
+                    coordinator.client.async_get_snapshot.await_args_list,
+                    [call(use_realtime_electric_status=False)] * 3,
+                )
+                coordinator.client.async_refresh_remote_status.assert_not_awaited()
+
+    async def test_explicit_refresh_requests_full_realtime_snapshot_in_active_modes(self):
+        for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):
+            for plug_status, engine_running in ((40, False), (12, True), (40, True)):
+                with self.subTest(coordinator=coordinator_class.__name__, plug_status=plug_status, engine_running=engine_running):
+                    coordinator = self.create_coordinator(coordinator_class)
+                    coordinator.data = replace(
+                        coordinator.data,
+                        vehicle=replace(coordinator.data.vehicle, ev_vehicle=True),
+                        status=replace(coordinator.data.status, plug_status=plug_status, engine_running=engine_running),
+                    )
+                    fresh = replace(coordinator.data, status=replace(coordinator.data.status, battery_level=79))
+                    coordinator.client.async_get_snapshot.return_value = fresh
+                    if isinstance(coordinator, _live_coordinator.LexusAULiveCoordinator):
+                        coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
+
+                    with patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock) as focused:
+                        await coordinator.async_refresh_vehicle()
+
+                    focused.assert_not_awaited()
+                    coordinator.client.async_refresh_remote_status.assert_awaited_once_with()
+                    coordinator.client.async_get_snapshot.assert_awaited_once_with(use_realtime_electric_status=True)
+                    self.assertIs(coordinator.data, fresh)
+
+    async def test_active_polling_stays_focused_until_passive_full_refresh_is_due(self):
+        coordinator = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator)
+        coordinator.data = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, plug_status=40, engine_running=True),
+        )
+        coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
+        coordinator.client.async_get_snapshot.return_value = coordinator.data
+
+        with patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock, return_value=coordinator.data) as focused:
+            await coordinator._async_update_data()
+
+        focused.assert_awaited_once_with(coordinator.client, coordinator.data, charging=True, engine_running=True)
+        coordinator.client.async_get_snapshot.assert_not_awaited()
+        self.assertEqual(coordinator.update_interval.total_seconds(), 60)
+        coordinator._last_full_refresh_monotonic -= coordinator._base_refresh_interval_seconds
+
+        await coordinator._async_update_data()
+
+        coordinator.client.async_get_snapshot.assert_awaited_once_with(use_realtime_electric_status=False)
+        self.assertEqual(coordinator.update_interval.total_seconds(), 60)
+
+    async def test_command_refreshes_do_not_use_explicit_realtime_action(self):
+        for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):
+            with self.subTest(coordinator=coordinator_class.__name__):
+                coordinator = self.create_coordinator(coordinator_class)
+                coordinator.client.async_flash_hazards = AsyncMock()
+                coordinator.client.async_lock_doors = AsyncMock()
+                coordinator.client.async_get_snapshot.return_value = replace(
+                    coordinator.data,
+                    status=replace(coordinator.data.status, all_doors_locked=True),
+                )
+                coordinator.async_refresh_vehicle = AsyncMock(side_effect=AssertionError("only explicit refresh may request realtime"))
+
+                async def refresh():
+                    coordinator.async_set_updated_data(await coordinator._async_update_data())
+
+                coordinator.async_request_refresh = AsyncMock(side_effect=refresh)
+                await coordinator.async_flash_hazards()
+                await coordinator.async_lock_doors()
+                self.assertIsNone(coordinator._command_confirmation_task)
+
+                with patch.object(_coordinator.asyncio, "sleep", new_callable=AsyncMock):
+                    await coordinator._async_command_confirmation_loop(
+                        command_name="door lock",
+                        predicate=lambda snapshot: snapshot.status.all_doors_locked is True,
+                    )
+
+                coordinator.async_refresh_vehicle.assert_not_awaited()
+                self.assertEqual(coordinator.client.async_refresh_remote_status.await_count, 3)
+                self.assertEqual(
+                    coordinator.client.async_get_snapshot.await_args_list,
+                    [call(use_realtime_electric_status=False)] * 3,
+                )
+
+    async def test_failed_manual_refresh_reports_error_without_enabling_realtime_polling(self):
+        for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):
+            for error in (_client.LexusAURequestError("unavailable"), _client.LexusAUAuthError("expired")):
+                with self.subTest(coordinator=coordinator_class.__name__, error=type(error).__name__):
+                    coordinator = self.create_coordinator(coordinator_class)
+                    previous = coordinator.data
+                    coordinator.client.async_get_snapshot.side_effect = [error, previous]
+
+                    with self.assertRaises(_coordinator.HomeAssistantError):
+                        await coordinator.async_refresh_vehicle()
+
+                    self.assertIs(coordinator.data, previous)
+                    self.assertEqual(coordinator._poll_failure_count, 1)
+                    if isinstance(error, _client.LexusAUAuthError):
+                        coordinator.entry.async_start_reauth.assert_called_once_with(coordinator.hass)
+                    else:
+                        coordinator.entry.async_start_reauth.assert_not_called()
+
+                    await coordinator._async_update_data()
+
+                    self.assertEqual(
+                        coordinator.client.async_get_snapshot.await_args_list,
+                        [call(use_realtime_electric_status=True), call(use_realtime_electric_status=False)],
+                    )
+                    self.assertEqual(coordinator._poll_failure_count, 0)

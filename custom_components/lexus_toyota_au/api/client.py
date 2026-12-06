@@ -144,7 +144,7 @@ class LexusAUBaseClient:
     async def async_get_snapshot(
         self,
         *,
-        use_realtime_electric_status: bool = True,
+        use_realtime_electric_status: bool = False,
     ) -> LexusAUSnapshot:
         if self._vehicle_overview is None and self._vin is not None:
             await self.async_get_vehicle_overview()
@@ -205,7 +205,7 @@ class LexusAUBaseClient:
         self,
         extras: dict[str, dict[str, Any]],
         *,
-        use_realtime: bool = True,
+        use_realtime: bool = False,
     ) -> None:
         response: dict[str, Any] | None = None
         if use_realtime:
