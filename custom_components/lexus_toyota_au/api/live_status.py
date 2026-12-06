@@ -64,10 +64,7 @@ async def async_get_live_snapshot(
     if electric_payload is not None:
         negative_fields = _negative_electric_status_fields(electric_payload)
         if negative_fields:
-            raise LexusAURequestError(
-                "Focused electric status returned negative fields: "
-                + ", ".join(sorted(negative_fields))
-            )
+            raise LexusAURequestError("Focused electric status returned negative fields: " + ", ".join(sorted(negative_fields)))
 
     merged_payload: dict[str, Any] = {"payload": {}}
     if electric_payload is not None:
@@ -90,8 +87,4 @@ async def async_get_live_snapshot(
 
 def _available_fields(status: LexusAUStatus, fields: tuple[str, ...]) -> dict[str, Any]:
     """Return parsed fields whose focused response supplied a value."""
-    return {
-        field: value
-        for field in fields
-        if (value := getattr(status, field)) is not None
-    }
+    return {field: value for field in fields if (value := getattr(status, field)) is not None}

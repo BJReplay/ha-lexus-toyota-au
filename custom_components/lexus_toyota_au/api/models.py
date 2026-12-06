@@ -221,11 +221,7 @@ class LexusAUClimateSettings:
             return bool(self.seat_options(key))
         if key == "extended_runtime":
             runtime = self.raw.get("extendedRuntime")
-            return (
-                isinstance(runtime, dict)
-                and runtime.get("available") is True
-                and isinstance(runtime.get("enabled"), bool)
-            )
+            return isinstance(runtime, dict) and runtime.get("available") is True and isinstance(runtime.get("enabled"), bool)
         if key in CLIMATE_SWITCHES:
             return self.operation(*CLIMATE_SWITCHES[key]) is not None
         return False
@@ -665,7 +661,7 @@ def _door_states(data: dict[str, Any]) -> dict[str, LexusAUDoorState]:
         for section in sections:
             if not isinstance(section, dict):
                 continue
-            key = _DOORS.get((label, section.get("section"))) # type: ignore
+            key = _DOORS.get((label, section.get("section")))  # type: ignore
             values = section.get("values")
             if not key or not isinstance(values, list):
                 continue

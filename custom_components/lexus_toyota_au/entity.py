@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry  # type: ignore
 from homeassistant.core import callback  # type: ignore
-from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 from homeassistant.helpers.device_registry import DeviceInfo  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 from homeassistant.helpers.update_coordinator import CoordinatorEntity  # type: ignore
 
 from .const import DOMAIN
@@ -67,11 +67,7 @@ def setup_climate_entities(
 
     @callback
     def discover() -> None:
-        new_entities = [
-            entity
-            for entity in entities
-            if entity.preference_key not in added and entity.supported
-        ]
+        new_entities = [entity for entity in entities if entity.preference_key not in added and entity.supported]
         if new_entities:
             added.update(entity.preference_key for entity in new_entities)
             async_add_entities(new_entities)

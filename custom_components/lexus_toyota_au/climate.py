@@ -33,11 +33,7 @@ class LexusAUClimatePreferences(LexusAUClimatePreferenceEntity, ClimateEntity):
     _attr_translation_key = "remote_start_climate_preferences"
     _attr_icon = "mdi:car-settings"
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO]
-    _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE
-        | ClimateEntityFeature.TURN_ON
-        | ClimateEntityFeature.TURN_OFF
-    )
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
 
     def __init__(self, coordinator: LexusAUCoordinator) -> None:
         super().__init__(coordinator, "temperature")

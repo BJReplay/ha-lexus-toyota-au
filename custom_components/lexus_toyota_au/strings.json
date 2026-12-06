@@ -62,7 +62,7 @@
   "entity": {
     "button": {
       "apply_climate_preferences": {
-        "name": "Apply Climate Preferences"
+        "name": "Save Climate Settings"
       },
       "refresh_vehicle": {
         "name": "Refresh vehicle"
@@ -154,36 +154,52 @@
     },
     "climate": {
       "remote_start_climate_preferences": {
-        "name": "Remote start climate preferences"
+        "name": "Climate settings"
       }
     },
     "select": {
       "climate_front_driver_seat": {
-        "name": "Remote start front driver seat",
-        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+        "name": "Front driver seat",
+        "state": {
+          "off": "Off",
+          "heat": "Heat",
+          "vent": "Vent"
+        }
       },
       "climate_front_passenger_seat": {
-        "name": "Remote start front passenger seat",
-        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+        "name": "Front passenger seat",
+        "state": {
+          "off": "Off",
+          "heat": "Heat",
+          "vent": "Vent"
+        }
       },
       "climate_rear_driver_seat": {
-        "name": "Remote start rear driver seat",
-        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+        "name": "Rear driver seat",
+        "state": {
+          "off": "Off",
+          "heat": "Heat",
+          "vent": "Vent"
+        }
       },
       "climate_rear_passenger_seat": {
-        "name": "Remote start rear passenger seat",
-        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+        "name": "Rear passenger seat",
+        "state": {
+          "off": "Off",
+          "heat": "Heat",
+          "vent": "Vent"
+        }
       }
     },
     "switch": {
       "climate_front_defrost": {
-        "name": "Remote start front defrost"
+        "name": "Front defrost"
       },
       "climate_rear_defrost": {
-        "name": "Remote start rear defrost"
+        "name": "Rear defrost"
       },
       "climate_steering_wheel_heat": {
-        "name": "Remote start steering-wheel heat"
+        "name": "Steering-wheel heat"
       },
       "climate_extended_runtime": {
         "name": "Remote start extended runtime"
@@ -218,10 +234,10 @@
         "name": "Total range"
       },
       "ev_range": {
-        "name": "Electric range"
+        "name": "EV range"
       },
       "ev_range_with_climate": {
-        "name": "Electric range with climate control"
+        "name": "EV range with climate control"
       },
       "battery_level": {
         "name": "EV battery level"
