@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignor
 
 from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
 from .api.live_status import async_get_live_snapshot
-from .const import ACTIVE_REFRESH_INTERVAL_SECONDS
+from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
 from .coordinator import LexusAUCoordinator
 
 LOGGER = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         else:
             backoff_factor = min(
                 2**self._poll_failure_count,
-                8,
+                BACKGROUND_POLL_MAX_BACKOFF_FACTOR,
             )
             next_poll_seconds = ACTIVE_REFRESH_INTERVAL_SECONDS * backoff_factor
 
