@@ -7,8 +7,13 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from .client import LexusAUBaseClient, _merge_payload_sections
+from .client import (
+    LexusAUBaseClient,
+    _merge_payload_sections,
+    _negative_electric_status_fields,
+)
 from .const import ELECTRIC_STATUS_PATH, REMOTE_ENGINE_STATUS_PATH, TELEMETRY_V2_PATH
+from .exceptions import LexusAURequestError
 from .models import LexusAUSnapshot, LexusAUStatus
 
 _CHARGING_FIELDS = (
@@ -37,10 +42,6 @@ async def async_get_live_snapshot(
     engine_running: bool,
 ) -> LexusAUSnapshot:
     """Fetch only active-state endpoints and merge them into the last snapshot."""
-    electric_payload: dict[str, Any] | None = None
-    telemetry_payload: dict[str, Any] | None = None
-    engine_payload: dict[str, Any] | None = None
-
     calls: list[Any] = []
     names: list[str] = []
     if charging:
@@ -55,11 +56,18 @@ async def async_get_live_snapshot(
             )
         )
 
-    results = await asyncio.gather(*calls)
-    payloads = dict(zip(names, results, strict=True))
+    payloads = dict(zip(names, await asyncio.gather(*calls), strict=True))
     electric_payload = payloads.get("electric")
     telemetry_payload = payloads.get("telemetry")
     engine_payload = payloads.get("engine")
+
+    if electric_payload is not None:
+        negative_fields = _negative_electric_status_fields(electric_payload)
+        if negative_fields:
+            raise LexusAURequestError(
+                "Focused electric status returned negative fields: "
+                + ", ".join(sorted(negative_fields))
+            )
 
     merged_payload: dict[str, Any] = {"payload": {}}
     if electric_payload is not None:
