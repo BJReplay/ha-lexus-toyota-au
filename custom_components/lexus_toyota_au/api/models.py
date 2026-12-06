@@ -2,9 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from math import isclose, isfinite
+from typing import Any, Literal
+
+ClimateSeatMode = Literal["off", "heat", "vent"]
+ClimatePreferenceValue = float | bool | ClimateSeatMode
+CLIMATE_SEATS: dict[str, tuple[str, str]] = {
+    "front_driver_seat": ("frontDriver", "ventFrontDriver"),
+    "front_passenger_seat": ("frontPassenger", "ventFrontPassenger"),
+    "rear_driver_seat": ("rearDriver", "ventRearDriver"),
+    "rear_passenger_seat": ("rearPassenger", "ventRearPassenger"),
+}
+CLIMATE_SWITCHES: dict[str, tuple[str, str]] = {
+    "front_defrost": ("defrost", "frontDefrost"),
+    "rear_defrost": ("defrost", "rearDefrost"),
+    "steering_wheel_heat": ("steeringHeaterCat", "steeringWheel"),
+}
 
 
 @dataclass(slots=True)
@@ -130,14 +147,176 @@ class LexusAUHealthReport:
 class LexusAUClimateSettings:
     temperature: float | None = None
     temperature_unit: str | None = None
+    min_temperature: float | None = None
+    max_temperature: float | None = None
+    temperature_step: float | None = None
+    settings_on: bool | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUClimateSettings:
-        data = _payload(payload)
+        data = deepcopy(_payload(payload))
         raw_unit = _string(data, "temperatureUnit")
         temperature_unit = _normalise_temperature_unit(raw_unit)
         temperature = _number(data, "temperature")[0] if temperature_unit else None
-        return cls(temperature=temperature, temperature_unit=temperature_unit)
+        enabled = data.get("settingsOn")
+        return cls(
+            temperature=temperature,
+            temperature_unit=temperature_unit,
+            min_temperature=_climate_number(data.get("minTemp")),
+            max_temperature=_climate_number(data.get("maxTemp")),
+            temperature_step=_climate_number(data.get("tempInterval")),
+            settings_on=enabled if isinstance(enabled, bool) else None,
+            raw=data,
+        )
+
+    @property
+    def supports_temperature(self) -> bool:
+        return (
+            self.temperature_unit is not None
+            and _climate_number(self.temperature) is not None
+            and self.min_temperature is not None
+            and self.max_temperature is not None
+            and self.min_temperature < self.max_temperature
+            and self.temperature_step is not None
+            and self.temperature_step > 0
+        )
+
+    def operation(self, category: str, name: str) -> dict[str, Any] | None:
+        """Return an available operation with a known boolean state."""
+        operations = self.raw.get("acOperations")
+        if not isinstance(operations, list):
+            return None
+        for group in operations:
+            if not isinstance(group, dict) or group.get("categoryName") != category or group.get("available") is not True:
+                continue
+            parameters = group.get("acParameters")
+            if not isinstance(parameters, list):
+                return None
+            for parameter in parameters:
+                if (
+                    isinstance(parameter, dict)
+                    and parameter.get("name") == name
+                    and parameter.get("available") is True
+                    and isinstance(parameter.get("enabled"), bool)
+                ):
+                    return parameter
+        return None
+
+    def seat_options(self, key: str) -> list[ClimateSeatMode]:
+        heat_name, vent_name = CLIMATE_SEATS[key]
+        options: list[ClimateSeatMode] = []
+        if self.operation("seatHeat", heat_name) is not None:
+            options.append("heat")
+        if self.operation("seatVent", vent_name) is not None:
+            options.append("vent")
+        return ["off", *options] if options else []
+
+    def supports_preference(self, key: str) -> bool:
+        if key == "temperature":
+            return self.supports_temperature
+        if key == "settings_on":
+            return self.settings_on is not None
+        if key in CLIMATE_SEATS:
+            return bool(self.seat_options(key))
+        if key == "extended_runtime":
+            runtime = self.raw.get("extendedRuntime")
+            return (
+                isinstance(runtime, dict)
+                and runtime.get("available") is True
+                and isinstance(runtime.get("enabled"), bool)
+            )
+        if key in CLIMATE_SWITCHES:
+            return self.operation(*CLIMATE_SWITCHES[key]) is not None
+        return False
+
+    def preference_value(self, key: str) -> ClimatePreferenceValue | None:
+        if key == "temperature":
+            return self.temperature
+        if key == "settings_on":
+            return self.settings_on
+        if key in CLIMATE_SEATS:
+            heat_name, vent_name = CLIMATE_SEATS[key]
+            heat = self.operation("seatHeat", heat_name)
+            vent = self.operation("seatVent", vent_name)
+            if heat is not None and heat["enabled"]:
+                return None if vent is not None and vent["enabled"] else "heat"
+            if vent is not None and vent["enabled"]:
+                return "vent"
+            return "off" if self.seat_options(key) else None
+        if not self.supports_preference(key):
+            return None
+        if key == "extended_runtime":
+            return self.raw["extendedRuntime"]["enabled"]
+        parameter = self.operation(*CLIMATE_SWITCHES[key])
+        return parameter["enabled"] if parameter is not None else None
+
+    def with_preferences(self, changes: Mapping[str, ClimatePreferenceValue]) -> LexusAUClimateSettings:
+        """Validate a patch and preserve every unrelated field in the PUT body."""
+        updated = LexusAUClimateSettings.from_payload(self.raw)
+        for key, value in changes.items():
+            if not self.supports_preference(key):
+                raise ValueError(f"Climate preference is unavailable: {key}")
+            if key == "temperature":
+                temperature = _climate_number(value)
+                minimum = self.min_temperature
+                maximum = self.max_temperature
+                step = self.temperature_step
+                if temperature is None or minimum is None or maximum is None or step is None:
+                    raise ValueError("Climate temperature and limits must be finite numbers")
+                if not minimum <= temperature <= maximum:
+                    raise ValueError(f"Climate temperature must be between {minimum} and {maximum}")
+                intervals = (temperature - minimum) / step
+                if not isclose(intervals, round(intervals), abs_tol=1e-6, rel_tol=0):
+                    raise ValueError(f"Climate temperature must use increments of {step}")
+                updated.raw["temperature"] = temperature
+            elif key in CLIMATE_SEATS:
+                if not isinstance(value, str) or value not in self.seat_options(key):
+                    raise ValueError(f"Unsupported seat preference for {key}: {value}")
+                heat_name, vent_name = CLIMATE_SEATS[key]
+                for category, name, mode in (("seatHeat", heat_name, "heat"), ("seatVent", vent_name, "vent")):
+                    parameter = updated.operation(category, name)
+                    if parameter is not None:
+                        parameter["enabled"] = value == mode
+            else:
+                if not isinstance(value, bool):
+                    raise ValueError(f"Climate preference must be boolean: {key}")
+                if key == "settings_on":
+                    updated.raw["settingsOn"] = value
+                elif key == "extended_runtime":
+                    updated.raw["extendedRuntime"]["enabled"] = value
+                else:
+                    parameter = updated.operation(*CLIMATE_SWITCHES[key])
+                    if parameter is not None:
+                        parameter["enabled"] = value
+        return LexusAUClimateSettings.from_payload(updated.raw)
+
+    def matches_preferences(self, expected: LexusAUClimateSettings, keys: Mapping[str, ClimatePreferenceValue]) -> bool:
+        for key in keys:
+            if not self.supports_preference(key):
+                return False
+            actual_value = self.preference_value(key)
+            expected_value = expected.preference_value(key)
+            if key == "temperature":
+                actual_number = _climate_number(actual_value)
+                expected_number = _climate_number(expected_value)
+                if (
+                    self.temperature_unit != expected.temperature_unit
+                    or actual_number is None
+                    or expected_number is None
+                    or not isclose(actual_number, expected_number, abs_tol=1e-6, rel_tol=0)
+                ):
+                    return False
+            elif actual_value != expected_value:
+                return False
+        return True
+
+
+def _climate_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if isfinite(number) else None
 
 
 @dataclass(slots=True)

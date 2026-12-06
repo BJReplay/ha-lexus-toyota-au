@@ -80,8 +80,10 @@ except ModuleNotFoundError:
         {
             "BINARY_SENSOR": "binary_sensor",
             "BUTTON": "button",
+            "CLIMATE": "climate",
             "DEVICE_TRACKER": "device_tracker",
             "LOCK": "lock",
+            "SELECT": "select",
             "SENSOR": "sensor",
             "SWITCH": "switch",
         },

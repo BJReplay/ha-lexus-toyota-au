@@ -188,6 +188,43 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.args, ("POST", "/v1/remote/route/wake"))
         self.assertEqual(request.kwargs, {"profile": "common"})
 
+    async def test_climate_preferences_get_and_put_use_full_settings_and_route_profiles(self) -> None:
+        client = self.create_client()
+        settings_body = {"temperature": 21.5, "temperatureUnit": "C", "settingsOn": False}
+        acknowledgement = {"status": {"messages": [{"responseCode": "ONE-RR-10000"}]}, "timestamp": "acknowledgement-time"}
+        client._async_api_request.side_effect = [{"payload": settings_body}, acknowledgement]
+
+        settings = await client.async_get_climate_settings()
+        await client.async_set_climate_settings(settings)
+
+        get, put = client._async_api_request.await_args_list
+        self.assertEqual(get.args, ("GET", "/v1/remote/route/climate-settings"))
+        self.assertEqual(get.kwargs, {"profile": "route_no_brand"})
+        self.assertEqual(put.args, ("PUT", "/v1/remote/route/climate-settings"))
+        self.assertEqual(put.kwargs, {"profile": "route", "json_body": settings_body})
+        self.assertNotIn("X-BRAND", client._api_headers("route_no_brand"))
+        self.assertEqual(client._api_headers("route")["X-BRAND"], "L")
+
+    async def test_climate_put_rejects_error_and_malformed_acknowledgements(self) -> None:
+        settings = _client_module.LexusAUClimateSettings.from_payload({"temperature": 21.5})
+        for response, error in (
+            ({}, LexusAUProtocolError),
+            ({"status": {"messages": []}}, LexusAUProtocolError),
+            ({"status": {"messages": [{}]}}, LexusAUProtocolError),
+            ({"status": {"messages": [{"responseCode": "ONE-RR-ERROR"}]}}, LexusAURequestError),
+            ({"status": {"messages": [{"responseCode": "ONE-RR-10000"}, {"responseCode": "ERROR"}]}}, LexusAURequestError),
+        ):
+            with self.subTest(response=response), self.assertRaises(error):
+                client = self.create_client()
+                client._async_api_request.return_value = response
+                await client.async_set_climate_settings(settings)
+
+    async def test_climate_get_rejects_an_acknowledgement_instead_of_settings(self) -> None:
+        client = self.create_client()
+        client._async_api_request.return_value = {"status": {"messages": [{"responseCode": "ONE-RR-10000"}]}}
+        with self.assertRaises(LexusAUProtocolError):
+            await client.async_get_climate_settings()
+
     async def test_failed_saved_token_refresh_does_not_start_full_login(self) -> None:
         client = self.create_client()
         client._token = SimpleNamespace(should_refresh=True, refresh_token="refresh-token")

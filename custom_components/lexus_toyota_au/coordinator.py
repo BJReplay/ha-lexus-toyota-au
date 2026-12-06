@@ -6,15 +6,17 @@ import asyncio
 import logging
 import random
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from time import monotonic
 
 import httpx2 as httpx  # type: ignore
 from homeassistant.config_entries import ConfigEntry  # type: ignore
-from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError  # type: ignore
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed  # type: ignore
 
-from .api import LexusAUAuthError, LexusAUClient, LexusAURequestError, LexusAUSnapshot
+from .api import LexusAUAuthError, LexusAUClient, LexusAUProtocolError, LexusAURequestError, LexusAUSnapshot
+from .api.models import ClimatePreferenceValue, LexusAUClimateSettings
 from .const import (
     BACKGROUND_POLL_JITTER_RATIO,
     BACKGROUND_POLL_MAX_BACKOFF_FACTOR,
@@ -42,6 +44,9 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         """Initialize the coordinator."""
         self.entry = entry
         self.client = client
+        self._climate_lock = asyncio.Lock()
+        self._pending_climate: dict[str, ClimatePreferenceValue] = {}
+        self._pending_temperature_unit: str | None = None
         self._command_confirmation_task: asyncio.Task | None = None
         self._post_setup_refresh_task: asyncio.Task | None = None
         self._initial_refresh_complete = False
@@ -64,6 +69,10 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
 
     async def _async_update_data(self) -> LexusAUSnapshot:
         """Fetch the latest vehicle snapshot."""
+        async with self._climate_lock:
+            return await self._async_fetch_data()
+
+    async def _async_fetch_data(self) -> LexusAUSnapshot:
         try:
             snapshot = await self.client.async_get_snapshot(
                 use_realtime_electric_status=self._initial_refresh_complete,
@@ -78,6 +87,101 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
             self._initial_refresh_complete = True
             self._apply_next_background_poll(success=True)
             return snapshot
+
+    @property
+    def pending_climate_count(self) -> int:
+        return len(self._pending_climate)
+
+    @property
+    def climate_pending_attributes(self) -> dict[str, bool | int | str | None]:
+        error = None
+        settings = self.data.climate_settings if self.data is not None else None
+        if self._pending_climate:
+            if settings is None:
+                error = "Confirmed climate preferences are unavailable"
+            elif "temperature" in self._pending_climate and settings.temperature_unit != self._pending_temperature_unit:
+                error = "Temperature unit changed; set the pending temperature again"
+            else:
+                try:
+                    settings.with_preferences(self._pending_climate)
+                except ValueError as err:
+                    error = str(err)
+        return {
+            "pending_changes": bool(self._pending_climate),
+            "pending_change_count": len(self._pending_climate),
+            "pending_error": error,
+        }
+
+    @property
+    def climate_settings(self) -> LexusAUClimateSettings | None:
+        """Return confirmed capabilities with the pending draft overlaid."""
+        settings = self.data.climate_settings if self.data is not None else None
+        if settings is None:
+            return None
+        valid_changes: dict[str, ClimatePreferenceValue] = {}
+        for key, value in self._pending_climate.items():
+            if key == "temperature" and settings.temperature_unit != self._pending_temperature_unit:
+                continue
+            try:
+                settings.with_preferences({key: value})
+            except ValueError:
+                # A changed capability must not make the draft appear applicable.
+                continue
+            valid_changes[key] = value
+        return settings.with_preferences(valid_changes)
+
+    async def async_stage_climate_preferences(self, changes: dict[str, ClimatePreferenceValue]) -> None:
+        async with self._climate_lock:
+            settings = self.climate_settings
+            if settings is None:
+                raise HomeAssistantError("Climate preferences are unavailable")
+            try:
+                settings.with_preferences(changes)
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+            self._pending_climate.update(changes)
+            if "temperature" in changes:
+                self._pending_temperature_unit = settings.temperature_unit
+            self.async_update_listeners()
+
+    async def async_apply_climate_preferences(self) -> None:
+        """Rebase and apply the entire draft without issuing a vehicle command."""
+        async with self._climate_lock:
+            if not self._pending_climate:
+                raise HomeAssistantError("There are no pending climate preferences to apply")
+            pending = dict(self._pending_climate)
+            write_started = False
+            try:
+                fresh = await self.client.async_get_climate_settings()
+                self.async_set_updated_data(replace(self.data, climate_settings=fresh))
+                if "temperature" in pending and fresh.temperature_unit != self._pending_temperature_unit:
+                    raise ValueError("Climate temperature unit changed; set the pending temperature again")
+                updated = fresh.with_preferences(pending)
+                write_started = True
+                await self.client.async_set_climate_settings(updated)
+                confirmed = await self.client.async_get_climate_settings()
+                if not confirmed.matches_preferences(updated, pending):
+                    raise LexusAUProtocolError("Saved climate preferences could not be confirmed")
+            except LexusAUAuthError as err:
+                if write_started:
+                    self._invalidate_climate_settings()
+                self.entry.async_start_reauth(self.hass)
+                raise HomeAssistantError("Authentication failed while applying climate preferences") from err
+            except (LexusAURequestError, LexusAUProtocolError, httpx.HTTPError, ValueError) as err:
+                if write_started:
+                    self._invalidate_climate_settings()
+                raise HomeAssistantError(f"Unable to apply climate preferences: {err}. Pending edits were retained") from err
+            self._pending_climate.clear()
+            self._pending_temperature_unit = None
+            snapshot = replace(self.data, climate_settings=confirmed)
+            unchanged = snapshot == self.data
+            self.async_set_updated_data(snapshot)
+            if unchanged:
+                # Pending edits are not part of snapshot equality.
+                self.async_update_listeners()
+
+    def _invalidate_climate_settings(self) -> None:
+        self.async_set_updated_data(replace(self.data, climate_settings=None))
 
     def schedule_post_setup_refresh(self) -> None:
         """Fetch fresh EV data after the initial entities have been created."""
@@ -102,6 +206,8 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
 
     async def async_shutdown(self) -> None:
         """Cancel outstanding background work."""
+        self._pending_climate.clear()
+        self._pending_temperature_unit = None
         await self._async_cancel_command_confirmation_task()
         task = self._post_setup_refresh_task
         if task is not None:

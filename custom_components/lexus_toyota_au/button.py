@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: i
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
-from .entity import LexusAUEntity
+from .entity import LexusAUClimatePreferenceEntity, LexusAUEntity, setup_climate_entities
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -114,6 +114,26 @@ async def async_setup_entry(
         or coordinator.data.vehicle.supports_remote_capability(description.capability_key) is not False
     )
     async_add_entities(LexusAUButton(coordinator, description) for description in descriptions)
+    setup_climate_entities(coordinator, entry, async_add_entities, [LexusAUApplyClimatePreferences(coordinator)])
+
+
+class LexusAUApplyClimatePreferences(LexusAUClimatePreferenceEntity, ButtonEntity):
+    _attr_translation_key = "apply_climate_preferences"
+    _attr_icon = "mdi:content-save-check"
+
+    def __init__(self, coordinator: LexusAUCoordinator) -> None:
+        super().__init__(coordinator, "apply_preferences")
+
+    @property
+    def supported(self) -> bool:
+        return self.coordinator.climate_settings is not None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.pending_climate_count > 0
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_apply_climate_preferences()
 
 
 class LexusAUButton(LexusAUEntity, ButtonEntity):

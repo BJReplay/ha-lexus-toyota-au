@@ -61,6 +61,9 @@
   },
   "entity": {
     "button": {
+      "apply_climate_preferences": {
+        "name": "Apply Climate Preferences"
+      },
       "refresh_vehicle": {
         "name": "Refresh vehicle"
       },
@@ -149,7 +152,42 @@
         "name": "Vehicle lock"
       }
     },
+    "climate": {
+      "remote_start_climate_preferences": {
+        "name": "Remote start climate preferences"
+      }
+    },
+    "select": {
+      "climate_front_driver_seat": {
+        "name": "Remote start front driver seat",
+        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+      },
+      "climate_front_passenger_seat": {
+        "name": "Remote start front passenger seat",
+        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+      },
+      "climate_rear_driver_seat": {
+        "name": "Remote start rear driver seat",
+        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+      },
+      "climate_rear_passenger_seat": {
+        "name": "Remote start rear passenger seat",
+        "state": {"off": "Off", "heat": "Heat", "vent": "Vent"}
+      }
+    },
     "switch": {
+      "climate_front_defrost": {
+        "name": "Remote start front defrost"
+      },
+      "climate_rear_defrost": {
+        "name": "Remote start rear defrost"
+      },
+      "climate_steering_wheel_heat": {
+        "name": "Remote start steering-wheel heat"
+      },
+      "climate_extended_runtime": {
+        "name": "Remote start extended runtime"
+      },
       "vehicle_engine": {
         "name": "Vehicle engine"
       }
