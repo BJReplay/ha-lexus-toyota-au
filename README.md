@@ -19,7 +19,7 @@
 <!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
 <!-- ha-marketplace:exclude-end -->
-This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, HomeKit bridges, or via Google Home, automations, and history views such as tracking state changes over time.
+This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
 > This integration targets the Toyota and Lexus Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.
@@ -28,7 +28,7 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 
 - Adds a Lexus / Toyota Connected AU integration to Home Assistant through `custom_components/lexus_toyota_au`.
 - Exposes remote actions for day-to-day convenience.
-- Surfaces live vehicle state for dashboards and automations.
+- Surfaces live or last known vehicle state for dashboards and automations.
 - Makes vehicle data part of normal Home Assistant history, so trends like tire pressure drift over time become visible.
 - Uses fast command confirmation polling after actions, with jittered background polling and exponential backoff for regular refreshes.
 
@@ -48,8 +48,6 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 
 ## Automation ideas
 
-- Lock the car automatically when the house switches to night mode.
-- Raise a notification if the boot, bonnet, or moonroof is still open after everyone leaves.
 - Surface tire pressure and odometer on a vehicle dashboard card.
 - Track tire pressure over time and spot a slow leak before it becomes an annoying surprise.
 - Show the vehicle on the Home Assistant map using the backend's last known location.
