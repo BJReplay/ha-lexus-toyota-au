@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from homeassistant.config_entries import ConfigEntry  # type: ignore
+from homeassistant.core import callback  # type: ignore
+from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 from homeassistant.helpers.device_registry import DeviceInfo  # type: ignore
 from homeassistant.helpers.update_coordinator import CoordinatorEntity  # type: ignore
 
@@ -30,3 +33,48 @@ class LexusAUEntity(CoordinatorEntity[LexusAUCoordinator]):
             name=snapshot.vehicle.display_name,
             serial_number=snapshot.vehicle.redacted_vin,
         )
+
+
+class LexusAUClimatePreferenceEntity(LexusAUEntity):
+    """A draft climate preference, with capabilities from confirmed cloud data."""
+
+    def __init__(self, coordinator: LexusAUCoordinator, preference_key: str) -> None:
+        super().__init__(coordinator, f"climate_{preference_key}")
+        self.preference_key = preference_key
+
+    @property
+    def supported(self) -> bool:
+        settings = self.coordinator.climate_settings
+        return settings is not None and settings.supports_preference(self.preference_key)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.supported
+
+    @property
+    def extra_state_attributes(self) -> dict[str, bool | int | str | None]:
+        return self.coordinator.climate_pending_attributes
+
+
+def setup_climate_entities(
+    coordinator: LexusAUCoordinator,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+    entities: list[LexusAUClimatePreferenceEntity],
+) -> None:
+    """Discover recovered climate capabilities without requiring a reload."""
+    added: set[str] = set()
+
+    @callback
+    def discover() -> None:
+        new_entities = [
+            entity
+            for entity in entities
+            if entity.preference_key not in added and entity.supported
+        ]
+        if new_entities:
+            added.update(entity.preference_key for entity in new_entities)
+            async_add_entities(new_entities)
+
+    entry.async_on_unload(coordinator.async_add_listener(discover))
+    discover()

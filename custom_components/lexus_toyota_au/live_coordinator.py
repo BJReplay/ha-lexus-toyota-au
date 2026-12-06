@@ -35,7 +35,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         super().__init__(hass, entry, client)
         self._last_full_refresh_monotonic: float | None = None
 
-    async def _async_update_data(self) -> LexusAUSnapshot:
+    async def _async_fetch_data(self) -> LexusAUSnapshot:
         """Fetch either a complete snapshot or the active fields that are due."""
         mode = _poll_mode(self.data)
         full_refresh_due = self._full_refresh_due()
