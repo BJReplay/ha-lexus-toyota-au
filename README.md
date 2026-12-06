@@ -40,7 +40,7 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 | Standard actions | Lock boot, unlock boot, flash headlights, sound horn, buzzer warning |
 | Core status | Fuel level, fuel range, distance to next service, service due status, maintenance required, total range, odometer, trip A/B, caution count, last vehicle update |
 | EV/PHEV data | Interior temperature, electric range, range with climate control, EV battery level, remaining charge time, plug state, and raw charging status codes where reported |
-| Climate data | Current climate temperature setpoint where reported; climate controls are not currently exposed |
+| Climate preferences | Queue remote-start target temperature, supported seat Heat/Vent/Off modes, defrost, steering-wheel heat, and extended runtime; save together with Apply Climate Preferences |
 | Location | Last known vehicle location as a Home Assistant `device_tracker`, plus location timestamp/name when available |
 | Vehicle openings | Front doors, rear doors, front windows, rear windows, boot, bonnet, moonroof |
 | Tire data | Front left, front right, rear left, rear right, and spare tire pressure where reported |
@@ -56,6 +56,33 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 - Flash hazards from a dashboard tile to find the car in a crowded car park.
 - Export explicit `Lock doors` and `Unlock doors` buttons through Home Assistant to HomeKit or Google Home.
 - Build a morning scene that puts vehicle status next to weather, driveway presence, and charging information.
+
+## Remote-start climate preferences
+
+The **Remote start climate preferences** thermostat edits the saved preferences for your next remote start. Its **Auto** mode means use preferred settings, and **Off** means do not use them. **Neither mode starts or stops the vehicle**, and the thermostat does not report whether the car is currently heating or cooling. Existing engine controls remain separate and unchanged.
+
+Set the target temperature and supported seat **Off / Heat / Vent** selectors, then press **Apply Climate Preferences** to save all queued changes together. Defrost, steering-wheel heat, rear seats, and extended runtime appear only when the vehicle reports support. Temperature limits and increments come from the vehicle's settings.
+
+All edits, including Auto/Off, are queued locally until Apply. Changing a temperature or seat does not automatically enable preferred settings: queue Auto explicitly if desired. Starting the engine does not apply queued changes.
+
+The controls display the draft; their `pending_changes`, `pending_change_count`, and `pending_error` attributes distinguish it from saved settings. The existing **Climate temperature setpoint** sensor displays the confirmed cloud value. Unapplied edits survive background refreshes but are discarded on Home Assistant restart or integration reload.
+
+Apply reads the latest settings, preserves untouched fields, sends one complete settings update, and reads back the saved preferences. If saving fails or cannot be confirmed, Home Assistant reports an action error and retains the draft. An unconfirmed write may already have reached the cloud; check the official app or a later integration refresh before applying again. A capability or temperature-unit change may require correcting the draft before Apply. External edits appear on the normal full-refresh cadence without replacing your queued fields.
+
+For a dashboard, replace these example entity IDs with those on your vehicle's device page:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: thermostat
+    entity: climate.my_vehicle_remote_start_climate_preferences
+  - type: entities
+    entities:
+      - select.my_vehicle_remote_start_front_driver_seat
+      - select.my_vehicle_remote_start_front_passenger_seat
+      - switch.my_vehicle_remote_start_front_defrost
+      - button.my_vehicle_apply_climate_preferences
+```
 <!-- ha-marketplace:exclude-start -->
 ## Install with Marketplace
 

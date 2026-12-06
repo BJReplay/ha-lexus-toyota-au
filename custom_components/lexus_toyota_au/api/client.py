@@ -156,9 +156,16 @@ class LexusAUBaseClient:
 
         async def optional(name: str, path: str, profile: HeaderProfile) -> None:
             try:
-                extras[name] = await self._async_api_request("GET", path, profile=profile)
+                if name == "climate_settings":
+                    extras[name] = (await self.async_get_climate_settings()).raw
+                else:
+                    extras[name] = await self._async_api_request("GET", path, profile=profile)
             except (LexusAURequestError, httpx.HTTPError) as err:
                 LOGGER.debug("Optional AU endpoint %s failed: %s", path, err)
+            except LexusAUProtocolError as err:
+                if name != "climate_settings":
+                    raise
+                LOGGER.warning("Climate settings response is invalid: %s", err)
 
         calls = [
             optional("telemetry", TELEMETRY_V2_PATH, "regional"),
@@ -267,6 +274,31 @@ class LexusAUBaseClient:
 
     async def async_get_remote_status(self) -> LexusAUStatus:
         return (await self.async_get_snapshot()).status
+
+    async def async_get_climate_settings(self) -> LexusAUClimateSettings:
+        payload = await self._async_api_request("GET", CLIMATE_SETTINGS_PATH, profile="route_no_brand")
+        data = _payload_section(payload)
+        if not any(key in data for key in ("temperature", "settingsOn", "acOperations")):
+            raise LexusAUProtocolError("Climate settings response contains no settings")
+        return LexusAUClimateSettings.from_payload(payload)
+
+    async def async_set_climate_settings(self, settings: LexusAUClimateSettings) -> None:
+        response = await self._async_api_request(
+            "PUT",
+            CLIMATE_SETTINGS_PATH,
+            profile="route",
+            json_body=settings.raw,
+        )
+        status = response.get("status")
+        messages = status.get("messages") if isinstance(status, dict) else None
+        if not isinstance(messages, list) or not messages:
+            raise LexusAUProtocolError("Climate settings PUT returned no acknowledgement messages")
+        for message in messages:
+            code = message.get("responseCode") if isinstance(message, dict) else None
+            if not isinstance(code, str) or not code:
+                raise LexusAUProtocolError("Climate settings PUT returned a malformed acknowledgement")
+            if code != "ONE-RR-10000":
+                raise LexusAURequestError(f"Climate settings PUT was rejected: {code}")
 
     async def async_refresh_remote_status(self) -> dict[str, Any]:
         return await self._async_api_request(

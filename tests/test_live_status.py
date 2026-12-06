@@ -77,6 +77,7 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_driving_poll_updates_speed_and_engine_state(self) -> None:
         previous = _snapshot(engine_running=True, speed=0, battery_level=70)
+        previous.climate_settings = _models.LexusAUClimateSettings.from_payload({"temperature": 21.5, "temperatureUnit": "C"})
         client = SimpleNamespace(
             _async_api_request=AsyncMock(
                 side_effect=[
@@ -97,6 +98,7 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.speed_unit, "km/h")
         self.assertFalse(updated.status.engine_running)
         self.assertEqual(updated.status.battery_level, 70)
+        self.assertIs(updated.climate_settings, previous.climate_settings)
         self.assertEqual(
             [request.args for request in client._async_api_request.await_args_list],
             [
