@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.device_tracker.config_entry import TrackerEntity  # type: ignore
+from homeassistant.components.device_tracker import TrackerEntity  # type: ignore
 from homeassistant.components.device_tracker.const import SourceType  # type: ignore
 from homeassistant.config_entries import ConfigEntry  # type: ignore
 from homeassistant.core import HomeAssistant  # type: ignore

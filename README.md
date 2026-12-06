@@ -130,7 +130,7 @@ Then restart Home Assistant and add `Lexus / Toyota Connected AU` from `Settings
 <!-- ha-marketplace:exclude-end -->
 ## What you need
 
-- Home Assistant
+- Home Assistant 2026.11 or later
 - A Toyota or Lexus vehicle/account with the relevant connected services enabled
 - Your VIN, if you have more than one vehicle in your account
 
