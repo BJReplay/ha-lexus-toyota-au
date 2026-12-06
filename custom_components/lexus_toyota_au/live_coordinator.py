@@ -35,11 +35,15 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         super().__init__(hass, entry, client)
         self._last_full_refresh_monotonic: float | None = None
 
-    async def _async_fetch_data(self) -> LexusAUSnapshot:
+    async def _async_fetch_data(
+        self,
+        *,
+        use_realtime_electric_status: bool = False,
+    ) -> LexusAUSnapshot:
         """Fetch either a complete snapshot or the active fields that are due."""
         mode = _poll_mode(self.data)
         full_refresh_due = self._full_refresh_due()
-        focused = self.data is not None and mode is not PollMode.NORMAL and not full_refresh_due
+        focused = self.data is not None and mode is not PollMode.NORMAL and not full_refresh_due and not use_realtime_electric_status
 
         try:
             if focused:
@@ -52,7 +56,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
                 poll_kind = "focused"
             else:
                 snapshot = await self.client.async_get_snapshot(
-                    use_realtime_electric_status=self._initial_refresh_complete,
+                    use_realtime_electric_status=use_realtime_electric_status,
                 )
                 self._last_full_refresh_monotonic = monotonic()
                 poll_kind = "full"
@@ -63,7 +67,6 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
             self._apply_live_poll_interval(success=False, snapshot=self.data)
             raise UpdateFailed(str(err)) from err
         else:
-            self._initial_refresh_complete = True
             self._apply_live_poll_interval(success=True, snapshot=snapshot)
             LOGGER.debug(
                 "Completed %s poll (mode=%s, full_refresh_due=%s)",

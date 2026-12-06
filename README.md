@@ -105,6 +105,12 @@ These sensors are associated with EVs and PHEVs, and any information that can be
 
 ## After Setup
 
+Startup and automatic polling read the standard cloud status without initiating realtime EV requests. EV/PHEV readings may remain at their last uploaded values until the vehicle sends another update. Charging and driving use focused one-minute polls; full snapshots keep the configured background interval (five minutes by default).
+
+**Refresh vehicle** explicitly requests a fresh vehicle upload and, for supported EVs/PHEVs, realtime electric status. It performs a full refresh even while charging or driving. If the realtime request fails or times out, the integration logs a warning and falls back to standard electric status, which may still be stale. Command confirmation does not request realtime electric status, although it retains the remote refresh requests associated with your command.
+
+Avoid frequently automating **Refresh vehicle** or **Wake vehicle**: active vehicle requests may contribute to 12-volt battery drain. Using standard cloud status for automatic polling reduces active requests; it does not guarantee that battery drain cannot occur.
+
 After setup, start with:
 
 1. `Refresh vehicle`

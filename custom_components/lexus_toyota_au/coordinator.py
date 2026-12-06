@@ -48,8 +48,6 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         self._pending_climate: dict[str, ClimatePreferenceValue] = {}
         self._pending_temperature_unit: str | None = None
         self._command_confirmation_task: asyncio.Task | None = None
-        self._post_setup_refresh_task: asyncio.Task | None = None
-        self._initial_refresh_complete = False
         self._base_refresh_interval_seconds = entry.options.get(
             CONF_REFRESH_INTERVAL_SECONDS,
             DEFAULT_REFRESH_INTERVAL_SECONDS,
@@ -72,10 +70,14 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         async with self._climate_lock:
             return await self._async_fetch_data()
 
-    async def _async_fetch_data(self) -> LexusAUSnapshot:
+    async def _async_fetch_data(
+        self,
+        *,
+        use_realtime_electric_status: bool = False,
+    ) -> LexusAUSnapshot:
         try:
             snapshot = await self.client.async_get_snapshot(
-                use_realtime_electric_status=self._initial_refresh_complete,
+                use_realtime_electric_status=use_realtime_electric_status,
             )
         except LexusAUAuthError as err:
             self._apply_next_background_poll(success=False)
@@ -84,7 +86,6 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
             self._apply_next_background_poll(success=False)
             raise UpdateFailed(str(err)) from err
         else:
-            self._initial_refresh_complete = True
             self._apply_next_background_poll(success=True)
             return snapshot
 
@@ -183,20 +184,19 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     def _invalidate_climate_settings(self) -> None:
         self.async_set_updated_data(replace(self.data, climate_settings=None))
 
-    def schedule_post_setup_refresh(self) -> None:
-        """Fetch fresh EV data after the initial entities have been created."""
-        if self.data is None or not self.data.vehicle.supports_ev_data or self._post_setup_refresh_task is not None:
-            return
-        self._post_setup_refresh_task = self.hass.async_create_task(self._async_post_setup_refresh())
-
-    async def _async_post_setup_refresh(self) -> None:
-        try:
-            await self.async_request_refresh()
-        finally:
-            self._post_setup_refresh_task = None
-
     async def async_refresh_vehicle(self) -> None:
-        """Request a fresh upload from the vehicle, then refresh coordinator data."""
+        """Explicitly request fresh vehicle data, including realtime EV status."""
+        async with self._climate_lock:
+            try:
+                await self._async_request_remote_refresh()
+                snapshot = await self._async_fetch_data(use_realtime_electric_status=True)
+            except (LexusAUAuthError, ConfigEntryAuthFailed) as err:
+                self.entry.async_start_reauth(self.hass)
+                raise HomeAssistantError("Authentication failed while refreshing vehicle") from err
+            self.async_set_updated_data(snapshot)
+
+    async def _async_refresh_after_command(self) -> None:
+        """Refresh command state without requesting realtime EV data."""
         await self._async_request_remote_refresh()
         await self.async_request_refresh()
 
@@ -209,14 +209,6 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         self._pending_climate.clear()
         self._pending_temperature_unit = None
         await self._async_cancel_command_confirmation_task()
-        task = self._post_setup_refresh_task
-        if task is not None:
-            self._post_setup_refresh_task = None
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
 
     async def async_lock_doors(self) -> None:
         """Lock the vehicle and confirm the updated state."""
@@ -269,7 +261,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     async def async_flash_hazards(self) -> None:
         """Flash hazards using the confirmed command sequence."""
         await self.client.async_flash_hazards()
-        await self.async_refresh_vehicle()
+        await self._async_refresh_after_command()
 
     async def async_flash_headlights_trial(self) -> None:
         """Trial the headlight flash command."""
@@ -298,7 +290,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
     ) -> None:
         """Run an immediate refresh, then keep polling briefly until the state matches."""
         await self._async_cancel_command_confirmation_task()
-        await self.async_refresh_vehicle()
+        await self._async_refresh_after_command()
 
         if self.data is not None and predicate(self.data):
             LOGGER.debug("%s confirmed on immediate refresh", command_name)
@@ -328,7 +320,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         try:
             while monotonic() < deadline:
                 await asyncio.sleep(COMMAND_CONFIRMATION_POLL_INTERVAL_SECONDS)
-                await self.async_refresh_vehicle()
+                await self._async_refresh_after_command()
 
                 if self.data is not None and predicate(self.data):
                     LOGGER.debug("%s confirmed during command confirmation polling", command_name)
