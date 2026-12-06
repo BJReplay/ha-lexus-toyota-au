@@ -133,6 +133,55 @@ def climate_settings(**changes):
     })
 
 
+class ClimateNativeTemperatureTests(unittest.TestCase):
+    def test_native_temperatures_follow_updated_vehicle_settings(self):
+        coordinator = SimpleNamespace(
+            entry=SimpleNamespace(entry_id="test-entry"),
+            climate_settings=climate_settings(),
+            last_update_success=True,
+        )
+        climate = _climate.LexusAUClimatePreferences(coordinator)
+        for changes, expected in (
+            ({}, ("\N{DEGREE SIGN}C", 22.0, 18.0, 29.0, 0.5)),
+            ({"temperature": 21.5}, ("\N{DEGREE SIGN}C", 21.5, 18.0, 29.0, 0.5)),
+            (
+                {"temperatureUnit": "F", "temperature": 72.0, "minTemp": 65.0, "maxTemp": 85.0, "tempInterval": 1.0},
+                ("\N{DEGREE SIGN}F", 72.0, 65.0, 85.0, 1.0),
+            ),
+        ):
+            with self.subTest(changes=changes):
+                coordinator.climate_settings = climate_settings(**changes)
+                self.assertEqual(
+                    (
+                        climate.native_temperature_unit,
+                        climate.native_target_temperature,
+                        climate.min_temp,
+                        climate.max_temp,
+                        climate.target_temperature_step,
+                    ),
+                    expected,
+                )
+                self.assertTrue(climate.available)
+
+    def test_missing_settings_keep_native_fallbacks_and_recover(self):
+        coordinator = SimpleNamespace(
+            entry=SimpleNamespace(entry_id="test-entry"),
+            climate_settings=None,
+            last_update_success=True,
+        )
+        climate = _climate.LexusAUClimatePreferences(coordinator)
+        self.assertEqual(climate.native_temperature_unit, "\N{DEGREE SIGN}C")
+        self.assertIsNone(climate.native_target_temperature)
+        self.assertIsNone(climate.target_temperature_step)
+        self.assertEqual(climate.min_temp, 7.0)
+        self.assertEqual(climate.max_temp, 35.0)
+        self.assertFalse(climate.available)
+
+        coordinator.climate_settings = climate_settings(temperature=23.0)
+        self.assertEqual(climate.native_target_temperature, 23.0)
+        self.assertTrue(climate.available)
+
+
 class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
     def create_coordinator(self, coordinator_class=_coordinator.LexusAUCoordinator):
         client = Mock()
@@ -160,7 +209,7 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         await climate.async_set_temperature(temperature=21.5)
         await seat.async_select_option("heat")
         await switch.async_turn_on()
-        self.assertEqual(climate.target_temperature, 21.5)
+        self.assertEqual(climate.native_target_temperature, 21.5)
         self.assertEqual(seat.current_option, "heat")
         self.assertTrue(switch.is_on)
         self.assertEqual(climate.hvac_mode, _climate.HVACMode.OFF)
@@ -170,7 +219,7 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coordinator.client.mock_calls, [])
         with self.assertRaises(_coordinator.HomeAssistantError):
             await climate.async_set_temperature(temperature=21.25)
-        self.assertEqual(climate.target_temperature, 21.5)
+        self.assertEqual(climate.native_target_temperature, 21.5)
 
     async def test_apply_rebases_all_edits_preserves_external_fields_and_confirms(self):
         coordinator = self.create_coordinator()
@@ -205,7 +254,7 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(coordinator.data.climate_settings.settings_on)
         with self.assertRaises(_coordinator.HomeAssistantError):
             await climate.async_set_temperature(temperature=23, hvac_mode="heat")
-        self.assertEqual(climate.target_temperature, 21.5)
+        self.assertEqual(climate.native_target_temperature, 21.5)
         self.assertEqual(coordinator.client.mock_calls, [])
 
     async def test_unchanged_apply_still_notifies_that_the_queue_was_cleared(self):

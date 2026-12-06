@@ -51,12 +51,12 @@ class LexusAUClimatePreferences(LexusAUClimatePreferenceEntity, ClimateEntity):
         return HVACMode.AUTO if settings.settings_on else HVACMode.OFF
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         settings = self.coordinator.climate_settings
         return settings.temperature_unit if settings is not None and settings.temperature_unit is not None else UnitOfTemperature.CELSIUS
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         settings = self.coordinator.climate_settings
         return settings.temperature if settings is not None else None
 
