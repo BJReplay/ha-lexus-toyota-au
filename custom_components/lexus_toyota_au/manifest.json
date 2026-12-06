@@ -18,5 +18,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/BJReplay/ha-lexus-toyota-au/issues",
   "single_config_entry": false,
-  "version": "0.2.06"
+  "version": "0.2.07"
 }

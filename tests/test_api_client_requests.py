@@ -59,6 +59,29 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client._async_api_request = AsyncMock(return_value={})
         return client
 
+    def create_snapshot_client(self, *, ev_vehicle: bool = True) -> LexusAUBaseClient:
+        client = self.create_client()
+        client._vehicle_overview = _client_module.LexusAUVehicleOverview(
+            vin="TESTVIN",
+            generation="21MM",
+            region="AU",
+            ev_vehicle=ev_vehicle,
+        )
+        electric_status = {
+            "payload": {
+                "realtimeStatusResult": {"status": 0, "result": 0},
+                "vehicleInfo": {"chargeInfo": {"chargeRemainingAmount": 79}},
+            }
+        }
+        responses = {
+            _client_module.CLIMATE_SETTINGS_PATH: {"payload": {"temperature": 21.5}},
+            _client_module.ELECTRIC_STATUS_PATH: electric_status,
+            _client_module.ELECTRIC_REALTIME_STATUS_PATH: {"payload": {"appRequestNo": "request-123"}},
+            f"{_client_module.ELECTRIC_STATUS_PATH}?realtime-status=request-123": electric_status,
+        }
+        client._async_api_request.side_effect = lambda method, path, **kwargs: responses.get(path, {"payload": {}})
+        return client
+
     async def test_brand_profiles_select_auth_hosts_and_api_headers(self) -> None:
         expected = (
             ("lexus", "https://login.lexusdriverslogin.com.au", "L"),
@@ -382,6 +405,41 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         )
         sleep.assert_awaited_once_with(30)
 
+    async def test_snapshot_and_convenience_reads_default_to_standard_electric_status(self) -> None:
+        for method_name in ("async_get_snapshot", "async_get_remote_status", "async_test_connection"):
+            with self.subTest(method=method_name):
+                client = self.create_snapshot_client()
+
+                result = await getattr(client, method_name)()
+
+                status = result.status if method_name == "async_get_snapshot" else result
+                self.assertEqual(status.battery_level, 79)
+                requests = [request.args for request in client._async_api_request.await_args_list]
+                self.assertIn(("GET", "/oneapi/v3/electric/status"), requests)
+                self.assertTrue(all(method == "GET" for method, path in requests))
+                self.assertFalse(any("realtime-status" in path for method, path in requests))
+
+    async def test_snapshot_explicit_opt_in_requests_realtime_electric_status(self) -> None:
+        client = self.create_snapshot_client()
+
+        snapshot = await client.async_get_snapshot(use_realtime_electric_status=True)
+
+        self.assertEqual(snapshot.status.battery_level, 79)
+        requests = [request.args for request in client._async_api_request.await_args_list]
+        self.assertIn(("POST", "/oneapi/v2/electric/realtime-status"), requests)
+        self.assertIn(("GET", "/oneapi/v3/electric/status?realtime-status=request-123"), requests)
+        self.assertNotIn(("GET", "/oneapi/v3/electric/status"), requests)
+
+    async def test_non_ev_snapshot_omits_electric_endpoints_even_with_opt_in(self) -> None:
+        for use_realtime in (False, True):
+            with self.subTest(use_realtime=use_realtime):
+                client = self.create_snapshot_client(ev_vehicle=False)
+
+                snapshot = await client.async_get_snapshot(use_realtime_electric_status=use_realtime)
+
+                self.assertIsNone(snapshot.electric_status)
+                self.assertFalse(any("/electric/" in request.args[1] for request in client._async_api_request.await_args_list))
+
     async def test_realtime_status_requires_request_id(self) -> None:
         client = self.create_client()
         client._async_api_request = AsyncMock(return_value={"payload": {}})
@@ -408,20 +466,20 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client._async_api_request = AsyncMock(return_value={"payload": {}})
         extras = {}
 
-        await client._optional_electric_status(extras)
+        await client._optional_electric_status(extras, use_realtime=True)
 
         self.assertEqual(extras, {"electric_status": {"payload": {}}})
         request = client._async_api_request.await_args
         self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))  # type: ignore
         self.assertEqual(request.kwargs["profile"], "route")  # type: ignore
 
-    async def test_fast_electric_status_skips_realtime_post_and_poll(self) -> None:
+    async def test_default_electric_status_skips_realtime_post_and_poll(self) -> None:
         client = self.create_client()
-        client.async_get_realtime_electric_status = AsyncMock(side_effect=AssertionError("realtime status should be deferred"))
+        client.async_get_realtime_electric_status = AsyncMock(side_effect=AssertionError("realtime status requires explicit opt-in"))
         client._async_api_request = AsyncMock(return_value={"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}})
         extras = {}
 
-        await client._optional_electric_status(extras, use_realtime=False)
+        await client._optional_electric_status(extras)
 
         self.assertEqual(extras["electric_status"]["payload"]["vehicleInfo"]["chargeInfo"]["plugStatus"], 12)
         request = client._async_api_request.await_args
@@ -461,7 +519,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                 )
                 extras = {}
 
-                await client._optional_electric_status(extras)
+                await client._optional_electric_status(extras, use_realtime=True)
 
                 self.assertEqual(extras, {})
 
@@ -484,7 +542,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         )
         extras = {}
 
-        await client._optional_electric_status(extras)
+        await client._optional_electric_status(extras, use_realtime=True)
 
         self.assertEqual(extras, {})
 
