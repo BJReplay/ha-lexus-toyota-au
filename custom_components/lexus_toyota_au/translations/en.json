@@ -159,7 +159,7 @@
         "name": "Vehicle data timestamp"
       },
       "last_successful_integration_update": {
-        "name": "Last successful integration update"
+        "name": "Last API update"
       },
       "last_location_update": {
         "name": "Last location update"
