@@ -1,0 +1,126 @@
+"""Adaptive polling coordinator for charging and driving vehicles."""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from enum import StrEnum
+from time import monotonic
+
+import httpx2 as httpx  # type: ignore
+from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
+from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignore
+
+from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
+from .api.live_status import async_get_live_snapshot
+from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
+from .coordinator import LexusAUCoordinator
+
+LOGGER = logging.getLogger(__name__)
+
+
+class PollMode(StrEnum):
+    """Current background polling mode."""
+
+    NORMAL = "normal"
+    CHARGING = "charging"
+    ENGINE_RUNNING = "engine_running"
+    CHARGING_AND_ENGINE_RUNNING = "charging_and_engine_running"
+
+
+class LexusAULiveCoordinator(LexusAUCoordinator):
+    """Use focused one-minute polls while charging or driving."""
+
+    def __init__(self, hass, entry, client) -> None:
+        super().__init__(hass, entry, client)
+        self._last_full_refresh_monotonic: float | None = None
+
+    async def _async_update_data(self) -> LexusAUSnapshot:
+        """Fetch either a complete snapshot or the active fields that are due."""
+        mode = _poll_mode(self.data)
+        full_refresh_due = self._full_refresh_due()
+        focused = self.data is not None and mode is not PollMode.NORMAL and not full_refresh_due
+
+        try:
+            if focused:
+                snapshot = await async_get_live_snapshot(
+                    self.client,
+                    self.data,
+                    charging=mode in (PollMode.CHARGING, PollMode.CHARGING_AND_ENGINE_RUNNING),
+                    engine_running=mode in (PollMode.ENGINE_RUNNING, PollMode.CHARGING_AND_ENGINE_RUNNING),
+                )
+                poll_kind = "focused"
+            else:
+                snapshot = await self.client.async_get_snapshot(
+                    use_realtime_electric_status=self._initial_refresh_complete,
+                )
+                self._last_full_refresh_monotonic = monotonic()
+                poll_kind = "full"
+        except LexusAUAuthError as err:
+            self._apply_live_poll_interval(success=False, snapshot=self.data)
+            raise ConfigEntryAuthFailed from err
+        except (LexusAURequestError, httpx.HTTPError) as err:
+            self._apply_live_poll_interval(success=False, snapshot=self.data)
+            raise UpdateFailed(str(err)) from err
+        else:
+            self._initial_refresh_complete = True
+            self._apply_live_poll_interval(success=True, snapshot=snapshot)
+            LOGGER.debug(
+                "Completed %s poll (mode=%s, full_refresh_due=%s)",
+                poll_kind,
+                _poll_mode(snapshot),
+                full_refresh_due,
+            )
+            return snapshot
+
+    def _full_refresh_due(self) -> bool:
+        """Keep the complete snapshot on the configured background cadence."""
+        if self._last_full_refresh_monotonic is None:
+            return True
+        return monotonic() - self._last_full_refresh_monotonic >= self._base_refresh_interval_seconds
+
+    def _apply_live_poll_interval(
+        self,
+        *,
+        success: bool,
+        snapshot: LexusAUSnapshot | None,
+    ) -> None:
+        """Select an exact active interval or the normal jittered interval."""
+        if success:
+            self._poll_failure_count = 0
+        else:
+            self._poll_failure_count += 1
+
+        mode = _poll_mode(snapshot)
+        if mode is PollMode.NORMAL:
+            next_poll_seconds = self._next_background_poll_seconds()
+        else:
+            backoff_factor = min(
+                2**self._poll_failure_count,
+                BACKGROUND_POLL_MAX_BACKOFF_FACTOR,
+            )
+            next_poll_seconds = ACTIVE_REFRESH_INTERVAL_SECONDS * backoff_factor
+
+        self.update_interval = timedelta(seconds=next_poll_seconds)
+        LOGGER.debug(
+            "Next background poll in %.1fs (mode=%s, success=%s, consecutive_failures=%d)",
+            next_poll_seconds,
+            mode,
+            success,
+            self._poll_failure_count,
+        )
+
+
+def _poll_mode(snapshot: LexusAUSnapshot | None) -> PollMode:
+    """Return the active mode represented by a snapshot."""
+    if snapshot is None:
+        return PollMode.NORMAL
+    charging = snapshot.status.plug_status == 40
+    engine_running = snapshot.status.engine_running is True
+    if charging and engine_running:
+        return PollMode.CHARGING_AND_ENGINE_RUNNING
+    if charging:
+        return PollMode.CHARGING
+    if engine_running:
+        return PollMode.ENGINE_RUNNING
+    return PollMode.NORMAL

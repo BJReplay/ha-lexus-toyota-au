@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant  # type: ignore
 from .api import LexusAUClient, LexusAUToken
 from .api.brands import BRAND_LEXUS, DEFAULT_BRAND
 from .const import CONF_BRAND, CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
-from .coordinator import LexusAUCoordinator
+from .live_coordinator import LexusAULiveCoordinator
 from .token_storage import export_token_data, restore_token
 
 LexusAUConfigEntry = ConfigEntry
@@ -32,7 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
         token_refresh_callback=persist_refreshed_token,
     )
     restore_token(client, entry.data.get(CONF_TOKEN))
-    coordinator = LexusAUCoordinator(hass, entry, client)
+    coordinator = LexusAULiveCoordinator(hass, entry, client)
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
@@ -46,7 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
 
 async def async_unload_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> bool:  # type: ignore
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    coordinator: LexusAUCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
+    coordinator: LexusAULiveCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
     await coordinator.async_shutdown()
     await coordinator.client.async_close()
     if not hass.data[DOMAIN]:
