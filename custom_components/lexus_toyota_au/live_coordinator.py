@@ -119,7 +119,9 @@ def _poll_mode(snapshot: LexusAUSnapshot | None) -> PollMode:
     if snapshot is None:
         return PollMode.NORMAL
     charging = snapshot.status.plug_status == 40
-    engine_running = snapshot.status.engine_running is True
+    engine_running = snapshot.status.engine_running is True or (
+        snapshot.status.speed is not None and snapshot.status.speed > 0
+    )
     if charging and engine_running:
         return PollMode.CHARGING_AND_ENGINE_RUNNING
     if charging:

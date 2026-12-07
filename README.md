@@ -105,7 +105,7 @@ These sensors are associated with EVs and PHEVs, and any information that can be
 
 ## After Setup
 
-Startup and automatic polling read the standard cloud status without initiating realtime EV requests. EV/PHEV readings may remain at their last uploaded values until the vehicle sends another update. Charging and driving use focused one-minute polls; full snapshots keep the configured background interval (five minutes by default).
+Startup and automatic polling read the standard cloud status without initiating realtime EV requests. EV/PHEV readings may remain at their last uploaded values until the vehicle sends another update. Charging and driving (reported engine running or positive vehicle speed) use focused one-minute polls; full snapshots keep the configured background interval (five minutes by default).
 
 Temporary refresh failures (HTTP 5xx, 408, 429, connection errors or timeouts) keep the last successfully fetched values visible. These are cached, not newly confirmed readings: the failed poll is still logged and retried with backoff. Authentication, permission and other non-transient errors still make entities unavailable. Cached display values do not guarantee that vehicle commands will succeed during an outage.
 

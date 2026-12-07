@@ -569,7 +569,12 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
         coordinator.client.async_get_snapshot.return_value = coordinator.data
 
-        with patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock, return_value=coordinator.data) as focused:
+        with patch.object(
+            _live_coordinator,
+            "async_get_live_snapshot",
+            new_callable=AsyncMock,
+            return_value=coordinator.data,
+        ) as focused:
             await coordinator._async_update_data()
 
         focused.assert_awaited_once_with(coordinator.client, coordinator.data, charging=True, engine_running=True)
@@ -580,6 +585,21 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         await coordinator._async_update_data()
 
         coordinator.client.async_get_snapshot.assert_awaited_once_with(use_realtime_electric_status=False)
+        self.assertEqual(coordinator.update_interval.total_seconds(), 60)
+
+    async def test_positive_speed_activates_focused_polling_without_engine_flag(self):
+        coordinator = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator)
+        coordinator.data = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, engine_running=False, speed=37),
+        )
+        coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
+
+        with patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock, return_value=coordinator.data) as focused:
+            await coordinator._async_update_data()
+
+        focused.assert_awaited_once_with(coordinator.client, coordinator.data, charging=False, engine_running=True)
+        coordinator.client.async_get_snapshot.assert_not_awaited()
         self.assertEqual(coordinator.update_interval.total_seconds(), 60)
 
     async def test_command_refreshes_do_not_use_explicit_realtime_action(self):
