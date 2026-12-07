@@ -33,6 +33,9 @@ if not hasattr(sys.modules["homeassistant"], "__file__"):
     class ConfigEntryAuthFailed(HomeAssistantError):
         pass
 
+    class UpdateFailed(HomeAssistantError):
+        pass
+
     class DataUpdateCoordinator:
         @classmethod
         def __class_getitem__(cls, item):
@@ -42,6 +45,7 @@ if not hasattr(sys.modules["homeassistant"], "__file__"):
             self.hass = hass
             self.data = None
             self.last_update_success = True
+            self.last_exception = None
             self._listeners = []
 
         def async_add_listener(self, listener):
@@ -92,7 +96,7 @@ if not hasattr(sys.modules["homeassistant"], "__file__"):
 
     _stub_module("homeassistant.core", HomeAssistant=object, callback=lambda function: function)
     _stub_module("homeassistant.exceptions", HomeAssistantError=HomeAssistantError, ConfigEntryAuthFailed=ConfigEntryAuthFailed)
-    _stub_module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=DataUpdateCoordinator, CoordinatorEntity=CoordinatorEntity, UpdateFailed=HomeAssistantError)
+    _stub_module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=DataUpdateCoordinator, CoordinatorEntity=CoordinatorEntity, UpdateFailed=UpdateFailed)
     _stub_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
     _stub_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
     _stub_module("homeassistant.components.climate", ClimateEntity=ClimateEntity, ClimateEntityFeature=ClimateEntityFeature, HVACMode=HVACMode)
@@ -197,6 +201,99 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
             climate_settings=climate_settings(),
         )
         return coordinator
+
+    async def test_failed_polls_keep_cached_entities_only_for_transient_errors(self):
+        transport_error = type("TransportError", (Exception,), {})
+        errors = [
+            *[(_client.LexusAURequestError(f"HTTP {code}", status_code=code), True) for code in (500, 503, 504, 408, 429)],
+            *[(_client.LexusAURequestError(f"HTTP {code}", status_code=code), False) for code in (400, 401, 403, 404)],
+            (_client.LexusAURequestError("unclassified failure"), False),
+            (_client.LexusAUAuthError("expired"), False),
+            (transport_error("connection failed"), True),
+            (TimeoutError("timed out"), True),
+        ]
+        for coordinator_class, focused in (
+            (_coordinator.LexusAUCoordinator, False),
+            (_live_coordinator.LexusAULiveCoordinator, False),
+            (_live_coordinator.LexusAULiveCoordinator, True),
+        ):
+            for error, available in errors:
+                with self.subTest(coordinator=coordinator_class.__name__, focused=focused, error=str(error)):
+                    coordinator = self.create_coordinator(coordinator_class)
+                    if focused:
+                        coordinator.data = replace(coordinator.data, status=replace(coordinator.data.status, plug_status=40))
+                        coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
+                    await coordinator.async_stage_climate_preferences({"temperature": 21.5})
+                    previous = coordinator.data
+                    entity = _entity.LexusAUEntity(coordinator, "test")
+                    climate = _climate.LexusAUClimatePreferences(coordinator)
+                    coordinator.client.async_get_snapshot.side_effect = error
+
+                    with (
+                        patch.object(_coordinator.httpx, "HTTPError", transport_error),
+                        patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock, side_effect=error),
+                    ):
+                        with self.assertRaises((_coordinator.UpdateFailed, _coordinator.ConfigEntryAuthFailed, TimeoutError)) as raised:
+                            await coordinator._async_update_data()
+                        # Home Assistant records the failure without replacing coordinator.data.
+                        coordinator.last_update_success = False
+                        coordinator.last_exception = raised.exception
+                        self.assertEqual(entity.available, available)
+                        self.assertEqual(climate.available, available)
+
+                    self.assertIs(coordinator.data, previous)
+                    self.assertEqual(coordinator.climate_settings.temperature, 21.5)
+                    self.assertEqual(coordinator.pending_climate_count, 1)
+                    self.assertEqual(coordinator._poll_failure_count, 1)
+                    self.assertGreater(
+                        coordinator.update_interval.total_seconds(),
+                        60 if focused else coordinator._base_refresh_interval_seconds,
+                    )
+
+                    recovered = replace(previous, status=replace(previous.status, battery_level=79))
+                    coordinator.client.async_get_snapshot.side_effect = None
+                    coordinator.client.async_get_snapshot.return_value = recovered
+                    with patch.object(_live_coordinator, "async_get_live_snapshot", new_callable=AsyncMock, return_value=recovered):
+                        coordinator.data = await coordinator._async_update_data()
+                    coordinator.last_update_success = True
+                    coordinator.last_exception = None
+                    self.assertTrue(entity.available)
+                    self.assertTrue(climate.available)
+                    self.assertEqual(coordinator.data.status.battery_level, 79)
+                    self.assertEqual(coordinator._poll_failure_count, 0)
+
+    def test_transient_failure_without_cached_snapshot_remains_unavailable(self):
+        coordinator = self.create_coordinator()
+        coordinator.data = None
+        coordinator.last_update_success = False
+        error = _coordinator.UpdateFailed("HTTP 504")
+        error.__cause__ = _client.LexusAURequestError("HTTP 504", status_code=504)
+        coordinator.last_exception = error
+        self.assertFalse(_entity.LexusAUEntity(coordinator, "test").available)
+
+    def test_cached_availability_distinguishes_transient_and_auth_failures(self):
+        coordinator = self.create_coordinator()
+        coordinator.last_update_success = False
+        entity = _entity.LexusAUEntity(coordinator, "test")
+        transport_error = type("TransportError", (Exception,), {})
+        for cause, available in (
+            (_client.LexusAURequestError("gateway timeout", status_code=504), True),
+            (_client.LexusAURequestError("forbidden", status_code=403), False),
+            (_client.LexusAURequestError("unknown failure"), False),
+            (_client.LexusAUProtocolError("invalid response"), False),
+            (transport_error("connection failed"), True),
+            (TimeoutError("timed out"), True),
+        ):
+            with self.subTest(cause=str(cause)):
+                error = _coordinator.UpdateFailed(str(cause))
+                error.__cause__ = cause
+                coordinator.last_exception = error
+                with patch.object(_coordinator.httpx, "HTTPError", transport_error):
+                    self.assertEqual(entity.available, available)
+
+        coordinator.last_exception = _coordinator.ConfigEntryAuthFailed("expired")
+        with patch.object(_coordinator.httpx, "HTTPError", transport_error):
+            self.assertFalse(entity.available)
 
     async def test_staging_controls_is_local_and_does_not_change_confirmed_values(self):
         coordinator = self.create_coordinator()

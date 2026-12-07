@@ -202,6 +202,25 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.args, ("GET", "/v1/remote/route/status"))
         self.assertEqual(request.kwargs, {"profile": "route"})
 
+    async def test_http_failures_preserve_status_for_transient_classification(self) -> None:
+        for status_code, transient in ((504, True), (503, True), (408, True), (429, True), (400, False), (401, False), (403, False)):
+            with self.subTest(status_code=status_code):
+                client = self.create_client()
+                client.async_login = AsyncMock()
+                client._http = SimpleNamespace(
+                    request=AsyncMock(return_value=SimpleNamespace(status_code=status_code)),
+                )
+                with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+                    with self.assertRaises(LexusAURequestError) as raised:
+                        await LexusAUBaseClient._async_api_request(
+                            client, "GET", _client_module.REMOTE_STATUS_PATH,
+                            profile="route", retry_on_auth_failure=False,
+                        )
+
+                self.assertEqual(raised.exception.status_code, status_code)
+                self.assertEqual(raised.exception.is_transient, transient)
+                self.assertIn(f"-> {status_code}", str(raised.exception))
+
     async def test_wake_vehicle_uses_captured_common_post_without_body(self) -> None:
         client = self.create_client()
 
