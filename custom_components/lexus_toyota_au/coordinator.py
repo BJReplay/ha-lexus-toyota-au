@@ -82,12 +82,24 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         except LexusAUAuthError as err:
             self._apply_next_background_poll(success=False)
             raise ConfigEntryAuthFailed from err
-        except (LexusAURequestError, httpx.HTTPError) as err:
+        except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
             self._apply_next_background_poll(success=False)
             raise UpdateFailed(str(err)) from err
         else:
             self._apply_next_background_poll(success=True)
             return snapshot
+
+    @property
+    def has_cached_data_for_transient_failure(self) -> bool:
+        """Keep cached entities visible without treating a failed poll as success."""
+        if self.data is None:
+            return False
+        error: BaseException | None = self.last_exception
+        if isinstance(error, UpdateFailed):
+            error = error.__cause__
+        if isinstance(error, LexusAURequestError):
+            return error.is_transient
+        return isinstance(error, (httpx.HTTPError, TimeoutError))
 
     @property
     def pending_climate_count(self) -> int:

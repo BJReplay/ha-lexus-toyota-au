@@ -23,6 +23,11 @@ class LexusAUEntity(CoordinatorEntity[LexusAUCoordinator]):
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{unique_key}"
 
     @property
+    def available(self) -> bool:
+        """Retain last-known state during temporary cloud outages."""
+        return super().available or self.coordinator.has_cached_data_for_transient_failure
+
+    @property
     def device_info(self) -> DeviceInfo:
         """Return Home Assistant device metadata."""
         snapshot = self.coordinator.data

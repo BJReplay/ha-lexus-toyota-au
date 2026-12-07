@@ -458,7 +458,10 @@ class LexusAUBaseClient:
             await self.async_login(force=True)
             return await self._async_api_request(method, path, profile=profile, json_body=json_body, retry_on_auth_failure=False)
         if response.status_code >= 400:
-            raise LexusAURequestError(f"AU API request failed: {method} {path} -> {response.status_code}")
+            raise LexusAURequestError(
+                f"AU API request failed: {method} {path} -> {response.status_code}",
+                status_code=response.status_code,
+            )
         if not response.content:
             return {}
         payload = response.json()

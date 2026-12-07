@@ -63,7 +63,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         except LexusAUAuthError as err:
             self._apply_live_poll_interval(success=False, snapshot=self.data)
             raise ConfigEntryAuthFailed from err
-        except (LexusAURequestError, httpx.HTTPError) as err:
+        except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
             self._apply_live_poll_interval(success=False, snapshot=self.data)
             raise UpdateFailed(str(err)) from err
         else:

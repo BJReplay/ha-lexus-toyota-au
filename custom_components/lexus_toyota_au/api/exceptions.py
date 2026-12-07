@@ -44,6 +44,15 @@ class LexusAUInvalidUsernameError(LexusAUAuthError):
 class LexusAURequestError(LexusAUError):
     """The API returned an unexpected HTTP response."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+    @property
+    def is_transient(self) -> bool:
+        """Return whether retrying may recover without changing credentials."""
+        return self.status_code is not None and (self.status_code >= 500 or self.status_code in (408, 429))
+
 
 class LexusAUProtocolError(LexusAUError):
     """The server response did not match the captured protocol."""
