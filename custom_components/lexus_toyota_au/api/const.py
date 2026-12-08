@@ -17,6 +17,7 @@ AC_RESERVATION_PATH = "/v1/remote/route/ac-reservation"
 ELECTRIC_STATUS_PATH = "/oneapi/v3/electric/status"
 ELECTRIC_REALTIME_STATUS_PATH = "/oneapi/v2/electric/realtime-status"
 TELEMETRY_V2_PATH = "/oneapi/v2/telemetry"
+TELEMETRY_V3_PATH = "/oneapi/v3/telemetry"
 VEHICLE_HEALTH_PATH = "/oneapi/v1/vehiclehealth/status"
 VEHICLE_HEALTH_REPORT_PATH = "/oneapi/v1/vehiclehealth/report"
 

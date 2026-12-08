@@ -4,7 +4,7 @@
         "step": {
             "user": {
                 "title": "Connect vehicle account",
-                "description": "Choose Toyota or Lexus, then enter your connected-services account details. Vehicles will be discovered automatically.",
+                "description": "Choose Lexus or Toyota, then enter your connected-services account details. Vehicles will be discovered automatically.",
                 "data": {
                     "brand": "Vehicle brand",
                     "email": "Email",
@@ -21,7 +21,7 @@
             },
             "otp_channel": {
                 "title": "Choose verification method",
-                "description": "Choose how Toyota or Lexus should send the one-time password.",
+                "description": "Choose how Lexus or Toyota should send the one-time password.",
                 "data": {
                     "otp_channel": "Code delivery method",
                     "otp_action": "Authentication action"

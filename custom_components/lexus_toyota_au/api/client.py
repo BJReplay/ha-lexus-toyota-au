@@ -54,6 +54,7 @@ from .const import (
     REMOTE_STATUS_PATH,
     REMOTE_WAKE_PATH,
     TELEMETRY_V2_PATH,
+    TELEMETRY_V3_PATH,
     TOKEN_BASIC_AUTH,
     USER_AGENT,
     VEHICLE_GUID_PATH,
@@ -158,6 +159,13 @@ class LexusAUBaseClient:
             try:
                 if name == "climate_settings":
                     extras[name] = (await self.async_get_climate_settings()).raw
+                elif name == "telemetry":
+                    try:
+                        extras[name] = await self._async_api_request("GET", path, profile=profile)
+                    except LexusAURequestError as err:
+                        if err.status_code != 400:
+                            raise
+                        extras[name] = await self._async_api_request("GET", TELEMETRY_V3_PATH, profile=profile)
                 else:
                     extras[name] = await self._async_api_request("GET", path, profile=profile)
             except (LexusAURequestError, httpx.HTTPError) as err:
