@@ -1,6 +1,7 @@
 """Tests for captured Lexus API request construction."""
 
 import importlib
+import importlib.util
 import sys
 import types
 import unittest
@@ -29,9 +30,7 @@ _ensure_package(
     _ROOT / "custom_components" / "lexus_toyota_au" / "api",
 )
 
-try:
-    import httpx2  # type: ignore
-except ModuleNotFoundError:
+if importlib.util.find_spec("httpx2") is None:
     httpx2_stub = types.ModuleType("httpx2")
     httpx2_stub.HTTPError = Exception  # type: ignore
     sys.modules["httpx2"] = httpx2_stub
@@ -210,12 +209,14 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                 client._http = SimpleNamespace(
                     request=AsyncMock(return_value=SimpleNamespace(status_code=status_code)),
                 )
-                with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
-                    with self.assertRaises(LexusAURequestError) as raised:
-                        await LexusAUBaseClient._async_api_request(
-                            client, "GET", _client_module.REMOTE_STATUS_PATH,
-                            profile="route", retry_on_auth_failure=False,
-                        )
+                with (
+                    patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True),
+                    self.assertRaises(LexusAURequestError) as raised,
+                ):
+                    await LexusAUBaseClient._async_api_request(
+                        client, "GET", _client_module.REMOTE_STATUS_PATH,
+                        profile="route", retry_on_auth_failure=False,
+                    )
 
                 self.assertEqual(raised.exception.status_code, status_code)
                 self.assertEqual(raised.exception.is_transient, transient)
@@ -437,6 +438,30 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(("GET", "/oneapi/v3/electric/status"), requests)
                 self.assertTrue(all(method == "GET" for method, path in requests))
                 self.assertFalse(any("realtime-status" in path for method, path in requests))
+
+    async def test_snapshot_retries_telemetry_v3_after_v2_http_400(self) -> None:
+        for status_code, expect_fallback in ((400, True), (403, False)):
+            with self.subTest(status_code=status_code):
+                client = self.create_snapshot_client()
+
+                async def request(
+                    method: str,
+                    path: str,
+                    *,
+                    status_code: int = status_code,
+                    **kwargs: object,
+                ) -> dict[str, object]:
+                    if path == _client_module.TELEMETRY_V2_PATH:
+                        raise LexusAURequestError("telemetry failed", status_code=status_code)
+                    return {}
+
+                client._async_api_request = AsyncMock(side_effect=request)
+
+                await client.async_get_snapshot()
+
+                requests = [call.args[1] for call in client._async_api_request.await_args_list]
+                self.assertIn(_client_module.TELEMETRY_V2_PATH, requests)
+                self.assertEqual(_client_module.TELEMETRY_V3_PATH in requests, expect_fallback)
 
     async def test_snapshot_explicit_opt_in_requests_realtime_electric_status(self) -> None:
         client = self.create_snapshot_client()
