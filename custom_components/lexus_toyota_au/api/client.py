@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import httpx2 as httpx  # type: ignore
 
-from .brands import DEFAULT_BRAND, get_brand_profile
+from .brands import BRAND_TOYOTA, DEFAULT_BRAND, get_brand_profile
 from .const import (
     AC_RESERVATION_PATH,
     ACCESS_TOKEN_PATH,
@@ -53,10 +53,16 @@ from .const import (
     REMOTE_REFRESH_PATH,
     REMOTE_STATUS_PATH,
     REMOTE_WAKE_PATH,
+    TELEMETRY_TIRE_PRESSURE_PATH,
     TELEMETRY_V2_PATH,
     TELEMETRY_V3_PATH,
     TOKEN_BASIC_AUTH,
+    TOYOTA_GRAPHQL_API_KEY,
+    TOYOTA_GRAPHQL_OPERATION_NAME,
+    TOYOTA_GRAPHQL_QUERY,
+    TOYOTA_GRAPHQL_URL,
     USER_AGENT,
+    VEHICLE_ALERTS_PATH,
     VEHICLE_GUID_PATH,
     VEHICLE_HEALTH_PATH,
     VEHICLE_HEALTH_REPORT_PATH,
@@ -79,7 +85,16 @@ _TRIAL_HAZARD_FLASH_DURATION_SECONDS = 1.0
 _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS = 1.0
 _REALTIME_STATUS_POLL_INTERVAL_SECONDS = 30
 _REALTIME_STATUS_POLL_ATTEMPTS = 2
-HeaderProfile = Literal["common", "account", "route", "route_no_brand", "regional", "realtime"]
+HeaderProfile = Literal[
+    "common",
+    "account",
+    "route",
+    "route_no_brand",
+    "regional",
+    "realtime",
+    "tire_pressure",
+    "vehicle_alerts",
+]
 
 
 class LexusAUBaseClient:
@@ -183,6 +198,21 @@ class LexusAUBaseClient:
             optional("vehicle_health", VEHICLE_HEALTH_PATH, "regional"),
             optional("health_report", VEHICLE_HEALTH_REPORT_PATH, "regional"),
         ]
+        if self._brand_profile.key == BRAND_TOYOTA:
+
+            async def optional_graphql_telemetry() -> None:
+                try:
+                    extras["graphql_telemetry"] = await self._async_toyota_graphql_telemetry()
+                except (LexusAURequestError, LexusAUProtocolError, httpx.HTTPError) as err:
+                    LOGGER.debug("Optional Toyota GraphQL telemetry request failed: %s", err)
+
+            calls.extend(
+                (
+                    optional("tire_pressure", TELEMETRY_TIRE_PRESSURE_PATH, "tire_pressure"),
+                    optional("vehicle_alerts", VEHICLE_ALERTS_PATH, "vehicle_alerts"),
+                    optional_graphql_telemetry(),
+                )
+            )
         if vehicle.supports_ev_data:
             calls.append(
                 self._optional_electric_status(
@@ -192,7 +222,7 @@ class LexusAUBaseClient:
             )
         await asyncio.gather(*calls)
         merged = route_status
-        for key in ("telemetry", "electric_status"):
+        for key in ("telemetry", "graphql_telemetry", "tire_pressure", "electric_status"):
             if key in extras:
                 merged = _merge_payload_sections(merged, extras[key])
         return LexusAUSnapshot(
@@ -206,8 +236,54 @@ class LexusAUBaseClient:
             ac_reservations=extras.get("ac_reservation"),
             electric_status=extras.get("electric_status"),
             vehicle_health=extras.get("vehicle_health"),
+            vehicle_alerts=extras.get("vehicle_alerts"),
             health_report=(LexusAUHealthReport.from_payload(extras["health_report"]) if "health_report" in extras else None),
         )
+
+    async def _async_toyota_graphql_telemetry(self) -> dict[str, Any]:
+        await self.async_login()
+
+        def graphql_headers() -> dict[str, str]:
+            headers = self._api_headers("common")
+            headers.pop("X-API-KEY")
+            headers.update(
+                {
+                    "x-api-key": TOYOTA_GRAPHQL_API_KEY,
+                    "x-resolver-api-key": X_API_KEY,
+                    "vin": self._require_vin(),
+                    "x-deviceid": self._device_id,
+                }
+            )
+            return headers
+
+        body = {
+            "operationName": TOYOTA_GRAPHQL_OPERATION_NAME,
+            "query": TOYOTA_GRAPHQL_QUERY,
+            "variables": {"vin": self._require_vin()},
+        }
+
+        response = await self._http.post(TOYOTA_GRAPHQL_URL, headers=graphql_headers(), json=body)
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            await self.async_login(force=True)
+            response = await self._http.post(TOYOTA_GRAPHQL_URL, headers=graphql_headers(), json=body)
+        if response.status_code >= 400:
+            raise LexusAURequestError(
+                f"Toyota GraphQL request failed: POST {TOYOTA_GRAPHQL_URL} -> {response.status_code}",
+                status_code=response.status_code,
+            )
+        try:
+            result = response.json()
+        except ValueError as err:
+            raise LexusAUProtocolError("Toyota GraphQL response was not valid JSON") from err
+        if not isinstance(result, dict):
+            raise LexusAUProtocolError("Toyota GraphQL response was not an object")
+        if result.get("errors"):
+            raise LexusAUProtocolError("Toyota GraphQL vehicle-status query returned errors")
+        data = result.get("data")
+        vehicle_status = data.get("getVehicleStatus") if isinstance(data, dict) else None
+        if not isinstance(vehicle_status, dict):
+            raise LexusAUProtocolError("Toyota GraphQL response contained no vehicle status")
+        return _toyota_graphql_telemetry(vehicle_status)
 
     async def _optional_electric_status(
         self,
@@ -511,6 +587,19 @@ class LexusAUBaseClient:
                 "X-REGION": self._region(),
                 "X-BRAND": self._brand_profile.brand_header,
             }
+        elif profile == "tire_pressure":
+            headers |= {
+                "VIN": self._require_vin(),
+                "GENERATION": self._generation(),
+                "X-BRAND": self._brand_profile.brand_header,
+            }
+        elif profile == "vehicle_alerts":
+            headers |= {
+                "VIN": self._require_vin(),
+                "X-REGION": self._region(),
+                "X-BRAND": self._brand_profile.brand_header,
+                "include-renewal": "false",
+            }
         return headers
 
     def _require_selected_vehicle(self) -> LexusAUVehicleOverview:
@@ -610,6 +699,87 @@ def _negative_electric_status_fields(value: Any) -> set[str]:
         for item in value:
             negative_fields.update(_negative_electric_status_fields(item))
     return negative_fields
+
+
+def _toyota_graphql_telemetry(vehicle_status: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    timestamp = vehicle_status.get("lastUpdateDateTime")
+    if isinstance(timestamp, str):
+        payload["lastTimestamp"] = timestamp
+
+    location = vehicle_status.get("location")
+    if isinstance(location, dict):
+        payload["location"] = location
+
+    telemetry = vehicle_status.get("telemetry")
+    if isinstance(telemetry, dict):
+        for source, target in (
+            ("odo", "odo"),
+            ("fugage", "fugage"),
+            ("range", "distanceToEmpty"),
+        ):
+            value = telemetry.get(source)
+            if isinstance(value, dict):
+                payload[target] = value
+
+    trip_details = vehicle_status.get("tripdetails")
+    if isinstance(trip_details, dict):
+        for trip in ("tripA", "tripB"):
+            value = trip_details.get(trip)
+            if isinstance(value, dict):
+                payload[trip] = value
+
+    vehicle_state = vehicle_status.get("vehicleState")
+    tires = vehicle_state.get("tires") if isinstance(vehicle_state, dict) else None
+    if isinstance(tires, dict):
+        for source, target in (
+            ("frontLeft", "flTirePressure"),
+            ("frontRight", "frTirePressure"),
+            ("rearLeft", "rlTirePressure"),
+            ("rearRight", "rrTirePressure"),
+            ("spare", "spareTirePressure"),
+        ):
+            tire = tires.get(source)
+            if not isinstance(tire, dict):
+                continue
+            for source_unit, unit in (("kpa", "kPa"), ("psi", "psi"), ("bar", "bar")):
+                value = tire.get(source_unit)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    payload[target] = {"value": value, "unit": unit}
+                    break
+        tire_timestamp = tires.get("lastUpdateDateTime")
+        if isinstance(tire_timestamp, str):
+            payload["tirePressureTimestamp"] = tire_timestamp
+
+    electric = vehicle_status.get("electric")
+    battery = electric.get("battery") if isinstance(electric, dict) else None
+    if isinstance(battery, dict):
+        for source, target in (
+            ("chargeRemainingAmount", "chargeRemainingAmount"),
+            ("travelableDistance", "evTravelableDistance"),
+            ("travelableDistanceAC", "evDistanceAC"),
+        ):
+            value = battery.get(source)
+            if isinstance(value, dict):
+                payload[target] = value
+                if source == "travelableDistance":
+                    unit = value.get("unit")
+                    if isinstance(unit, str):
+                        payload["evDistanceUnit"] = unit
+
+    charging = electric.get("charging") if isinstance(electric, dict) else None
+    if isinstance(charging, dict):
+        remaining_time = charging.get("remainingChargeTime")
+        if isinstance(remaining_time, dict):
+            payload["remainingChargeTime"] = remaining_time
+        connector = charging.get("connector")
+        if isinstance(connector, dict):
+            for source, target in (("plugStatus", "plugStatus"), ("status", "connectorStatus")):
+                value = connector.get(source)
+                if value is not None:
+                    payload[target] = value
+
+    return {"payload": payload}
 
 
 def _merge_payload_sections(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:

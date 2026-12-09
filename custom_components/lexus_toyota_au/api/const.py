@@ -18,8 +18,115 @@ ELECTRIC_STATUS_PATH = "/oneapi/v3/electric/status"
 ELECTRIC_REALTIME_STATUS_PATH = "/oneapi/v2/electric/realtime-status"
 TELEMETRY_V2_PATH = "/oneapi/v2/telemetry"
 TELEMETRY_V3_PATH = "/oneapi/v3/telemetry"
+TELEMETRY_TIRE_PRESSURE_PATH = "/oneapi/v1/telemetry/tires/pressure"
+VEHICLE_ALERTS_PATH = "/oneapi/v1/vehicle-alerts"
 VEHICLE_HEALTH_PATH = "/oneapi/v1/vehiclehealth/status"
 VEHICLE_HEALTH_REPORT_PATH = "/oneapi/v1/vehiclehealth/report"
+TOYOTA_GRAPHQL_URL = "https://api.telematicsct.com.au/graphql"
+TOYOTA_GRAPHQL_API_KEY = "da2-y6shvorpabak5ddayvx2nyqz6i"
+TOYOTA_GRAPHQL_OPERATION_NAME = "GetVehicleStatus"
+TOYOTA_GRAPHQL_QUERY = """query GetVehicleStatus($vin: String!) {
+  getVehicleStatus(vin: $vin) {
+    vin
+    lastUpdateDateTime
+    vehicleState {
+      lastUpdateDateTime
+      driverPosition
+      doors {
+        driverSide { lock { status } position { status } }
+        passengerSide { lock { status } position { status } }
+        rearDriverSide { lock { status } position { status } }
+        rearPassengerSide { lock { status } position { status } }
+      }
+      windows {
+        driverSide { position { status } }
+        passengerSide { position { status } }
+        rearDriverSide { position { status } }
+        rearPassengerSide { position { status } }
+      }
+      hatch { lock { status } position { status } }
+      hood { position { status } }
+      moonroof { position { status } }
+      lamps { head { status } tail { status } hazard { status } }
+      sensors { intrusion { status } inclination { status } }
+      interiorCheck { rearSeatRemainder { status } humanDetection { status } }
+      trunk { lock { status } position { status } }
+      tailgate { lock { status } position { status } }
+      glassHatch { position { status } }
+      tires {
+        rearRight { psi displayLowTirePressureWarning bar kpa }
+        lastUpdateDateTime
+        inVehicleSettings
+        frontLeft { psi kpa bar displayLowTirePressureWarning }
+        frontRight { psi kpa bar displayLowTirePressureWarning }
+        rearLeft { psi kpa bar displayLowTirePressureWarning }
+        spare { psi kpa bar displayLowTirePressureWarning }
+      }
+      engine { lastUpdateBy startTime stopTime running lastUpdateDateTime status }
+    }
+    tripdetails {
+      lastUpdateDateTime
+      tripA { value unit }
+      tripB { unit value }
+      tripCount { unit value }
+    }
+    location { latitude longitude lastUpdateDateTime }
+    telemetry {
+      lastUpdateDateTime
+      odo { unit value }
+      fugage { unit value }
+      range { unit value }
+      totalAverageFuelConsumption { unit value }
+      averageFuelConsumptionSinceStart { unit value }
+    }
+    electric {
+      lastUpdateDateTime
+      battery {
+        chargeRemainingAmount { unit value }
+        powerSupplyPossibleTime { unit value }
+        travelableDistance { unit value }
+        travelableDistanceSubtractionRate { unit value }
+        travelableDistanceAC { unit value }
+        mileageDuringTrip { unit value }
+        cruisingRangeSubtractionRate { unit value }
+        averageConsumptionSinceStart { unit value }
+        plugInEnergy { unit value }
+        stateOfChargeDisplay { unit value }
+      }
+      charging {
+        chargeType
+        chargingStatus
+        chargingState
+        remainingChargeTime { unit value }
+        remainingChargeTimeTo80Percent { unit value }
+        acChargePowerTotal { unit value }
+        dcChargePowerTotal { unit value }
+        actualChargingRate { unit value }
+        connector { status plugInInfo plugStatus }
+        chargeSettings {
+          schedules { enabled settingId startTime endTime daysOfTheWeek status nextChargeSettingId }
+          maxACCurrent { value setting }
+          maxDCPower { value setting }
+          electricSupplyModeLimit { value setting }
+          targetLimit { value unit }
+          acCurrentSelections { key enabled }
+          dcPowerSelections { key enabled }
+          electricSupplyLimitSelections { key enabled }
+          lastUpdateDateTime
+        }
+        maxChargeCurrent { value setting }
+        dcChargingPowerSetting { value setting }
+        limitSelectionNumbers
+        limitSelectionValues
+        lastUpdateDateTime
+      }
+      gasoline {
+        powerSupplyPossibleTime { unit value }
+        travelableDistance { unit value }
+      }
+    }
+  }
+}"""
 
 REMOTE_REFRESH_PATH = "/v1/remote/route/refresh-status"
 REMOTE_COMMAND_PATH = "/v1/remote/route/command"

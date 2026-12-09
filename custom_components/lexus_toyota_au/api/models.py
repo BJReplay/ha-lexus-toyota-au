@@ -484,6 +484,7 @@ class LexusAUSnapshot:
     ac_reservations: dict[str, Any] | None = field(default=None, repr=False)
     electric_status: dict[str, Any] | None = field(default=None, repr=False)
     vehicle_health: dict[str, Any] | None = field(default=None, repr=False)
+    vehicle_alerts: dict[str, Any] | None = field(default=None, repr=False)
     health_report: LexusAUHealthReport | None = None
     refresh_request: dict[str, Any] | None = None
 
