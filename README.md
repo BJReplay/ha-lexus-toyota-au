@@ -39,7 +39,7 @@ This repository provides a Home Assistant custom integration for Toyota and Lexu
 | Remote control | Refresh vehicle, wake vehicle, lock doors, unlock doors, flash hazards, engine start, engine stop (lock controls follow the vehicle's reported capability) |
 | Standard actions | Lock boot, unlock boot, flash headlights, sound horn, buzzer warning |
 | Core status | Fuel level, fuel range, distance to next service, service due status, maintenance required, total range, odometer, trip A/B, caution count, last vehicle update |
-| EV/PHEV data | Interior temperature, electric range, range with climate control, EV battery level, remaining charge time, plug state, and raw charging status codes where reported |
+| EV/PHEV data | Interior temperature, electric range, range with climate control, EV battery level, remaining charge time, plug state, raw charging status codes where reported, and a weekly calendar of paired charge schedules |
 | Climate preferences | Queue remote-start target temperature, supported seat Heat/Vent/Off modes, defrost, steering-wheel heat, and extended runtime; save together with Apply Climate Preferences |
 | Location | Last known vehicle location as a Home Assistant `device_tracker`, plus location timestamp/name when available |
 | Vehicle openings | Front doors, rear doors, front windows, rear windows, boot, bonnet, moonroof |
@@ -101,7 +101,9 @@ Some sensors are installed as disabled by default:
 - Plug status code
 - Plug-in history code
 
-These sensors are associated with EVs and PHEVs, and any information that can be used to translate these to `Plug Status` descriptions or `Connector Status` descriptions would be welcome.
+These raw-code sensors are associated with EVs and PHEVs. The enabled **Plug status** and **Connector status** sensors provide decoded descriptions where known.
+
+The **Charge schedule** calendar shows recurring local-time charging windows when both a "start at" and a "finish by" schedule are enabled for the same weekdays. It does not represent unscheduled or manual charging.
 
 ## After Setup
 

@@ -57,12 +57,16 @@ class LexusAUStatusTests(unittest.TestCase):
         self.assertEqual(status.connector_status, 5)
         self.assertEqual(status.connector_status_state, "Connected")
 
-    def test_decodes_connector_status_codes(self) -> None:
-        disconnected = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}})
-        connected = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}})
+    def test_decodes_connected_connector_status_codes(self) -> None:
+        connected_code_2 = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}}
+        )
+        connected_code_5 = LexusAUStatus.from_payload(
+            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}}
+        )
 
-        self.assertEqual(disconnected.connector_status_state, "Disconnected")
-        self.assertEqual(connected.connector_status_state, "Connected")
+        self.assertEqual(connected_code_2.connector_status_state, "Connected")
+        self.assertEqual(connected_code_5.connector_status_state, "Connected")
 
     def test_parses_interior_temperature_without_using_hvac_setpoint(self) -> None:
         status = LexusAUStatus.from_payload(
@@ -254,10 +258,15 @@ class LexusAUStatusTests(unittest.TestCase):
                 }[field]
                 self.assertIsNone(getattr(status, attr))
 
-    def test_decodes_unplugged_status_code(self) -> None:
+    def test_decodes_charger_off_waiting_status_code(self) -> None:
         status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}})
 
-        self.assertEqual(status.plug_status_state, "Unplugged")
+        self.assertEqual(status.plug_status_state, "Plugged in, charger off, waiting for scheduled charge")
+
+    def test_decodes_charger_on_waiting_status_code(self) -> None:
+        status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 36}}}})
+
+        self.assertEqual(status.plug_status_state, "Plugged in, charger on, waiting for scheduled charge")
 
     def test_decodes_plugged_in_charging_complete_status_code(self) -> None:
         status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 45}}}})
