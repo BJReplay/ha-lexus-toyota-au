@@ -101,6 +101,11 @@
         "name": "Buzzer"
       }
     },
+    "calendar": {
+      "charge_schedule": {
+        "name": "Charge schedule"
+      }
+    },
     "binary_sensor": {
       "driver_side_door": {
         "name": "Driver side door"
