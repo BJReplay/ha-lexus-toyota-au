@@ -19,10 +19,10 @@
 <!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
 <!-- ha-marketplace:exclude-end -->
-This repository provides a Home Assistant custom integration for Toyota and Lexus Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, automations, and history views such as tracking state changes over time.
+This repository provides a Home Assistant custom integration for Lexus and Toyota Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
-> This integration targets the Toyota and Lexus Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.
+> This integration targets the Lexus and Toyota Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.
 
 ## What this repo does
 
@@ -91,7 +91,7 @@ Marketplace is the recommended path.
 3. Near the top-right corner, click on `Add from link`.
 4. Paste in `https://github.com/BJReplay/ha-lexus-toyota-au`.
 5. Install `Lexus / Toyota Connected AU`.
-6. Choose Toyota or Lexus, then enter that brand's connected-services account details.
+6. Choose Lexus or Toyota, then enter that brand's connected-services account details.
 <!-- ha-marketplace:exclude-end -->
 ### Disabled Sensors
 
@@ -107,7 +107,7 @@ The **Charge schedule** calendar shows recurring local-time charging windows whe
 
 ## After Setup
 
-Startup and automatic polling read the standard cloud status without initiating realtime EV requests. EV/PHEV readings may remain at their last uploaded values until the vehicle sends another update. Charging and driving (reported engine running or positive vehicle speed) use focused one-minute polls; full snapshots keep the configured background interval (five minutes by default).
+Startup and automatic polling read the standard cloud status without initiating realtime EV requests. EV/PHEV readings may remain at their last uploaded values until the vehicle sends another update. Charging and driving (reported engine running or positive vehicle speed) use focused one-minute polls; full snapshots keep the configured background interval (five minutes by default).  The update frequency can be modified after installation by setting the options for the integration.  A longer update frequency will delay the detection of driving or charging.
 
 Temporary refresh failures (HTTP 5xx, 408, 429, connection errors or timeouts) keep the last successfully fetched values visible. These are cached, not newly confirmed readings: the failed poll is still logged and retried with backoff. Authentication, permission and other non-transient errors still make entities unavailable. Cached display values do not guarantee that vehicle commands will succeed during an outage.
 
@@ -135,21 +135,22 @@ Then restart Home Assistant and add `Lexus / Toyota Connected AU` from `Settings
 ## What you need
 
 - Home Assistant 2026.11 or later
-- A Toyota or Lexus vehicle/account with the relevant connected services enabled
+- A Lexus or Toyota vehicle/account with the relevant connected services enabled
 - Your VIN, if you have more than one vehicle in your account
 
 ## Authentication and one-time codes
 
 The integration saves and refreshes its authentication tokens so it can normally restore the session after Home Assistant restarts. If the service rejects an expired or revoked refresh token, Home Assistant will ask you to authenticate again.
 
-When Toyota or Lexus asks for a one-time code, choose a delivery method if the account offers one. Phone is the default; the last method you selected is preselected the next time authentication is needed. Enter the code sent using that method.
+When Lexus or Toyota asks for a one-time code, choose a delivery method if the account offers one. Phone is the default; the last method you selected is preselected the next time authentication is needed. Enter the code sent using that method.
 
 If a code expires or does not arrive, choose **Request a new code** to restart authentication and request another challenge. Choose **Cancel authentication** to close the current flow; the integration will still need successful reauthentication before it can resume.
 <!-- ha-marketplace:exclude-start -->
 ## Notes for contributors
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
-- If you can confirm or refine the current properties (such as Connector status code, Plug status code) on additional Lexus or Toyota AU models, issues and pull requests are useful.
+- Different vehicles in different model years use different API end points, and the only way to discover what they are is through detailed debugging.  If you are comfortable doing this sort of debugging, are familiar with running Home Assistant in a dev container, and are capable of running your phone in a mode where you can debug it, contact the maintainer via PM at [community.home-assistant.io](http://community.home-assistant.io/) for further details.
+- If you can confirm or refine the current properties (such as Connector status code, Plug status code) on additional Lexus or Toyota AU models, issues and pull requests are welcomed.
 - This is an AU only integration - the underlying end points are AU only, and differ from North America and Europe in authentication, end points, and API.
 <!-- ha-marketplace:exclude-end -->
 ## Legal and safety

@@ -8,7 +8,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 _ROOT = Path(__file__).parents[1]
 
@@ -58,8 +58,9 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client._async_api_request = AsyncMock(return_value={})
         return client
 
-    def create_snapshot_client(self, *, ev_vehicle: bool = True) -> LexusAUBaseClient:
+    def create_snapshot_client(self, *, ev_vehicle: bool = True, brand: str = "lexus") -> LexusAUBaseClient:
         client = self.create_client()
+        client._brand_profile = get_brand_profile(brand)
         client._vehicle_overview = _client_module.LexusAUVehicleOverview(
             vin="TESTVIN",
             generation="21MM",
@@ -77,6 +78,12 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             _client_module.ELECTRIC_STATUS_PATH: electric_status,
             _client_module.ELECTRIC_REALTIME_STATUS_PATH: {"payload": {"appRequestNo": "request-123"}},
             f"{_client_module.ELECTRIC_STATUS_PATH}?realtime-status=request-123": electric_status,
+            _client_module.TELEMETRY_TIRE_PRESSURE_PATH: {
+                "payload": {
+                    "flTirePressure": {"value": 240, "unit": "kPa"},
+                }
+            },
+            _client_module.VEHICLE_ALERTS_PATH: {"payload": {"criticalAlertText": "Check vehicle"}},
         }
         client._async_api_request.side_effect = lambda method, path, **kwargs: responses.get(path, {"payload": {}})
         return client
@@ -214,8 +221,11 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                     self.assertRaises(LexusAURequestError) as raised,
                 ):
                     await LexusAUBaseClient._async_api_request(
-                        client, "GET", _client_module.REMOTE_STATUS_PATH,
-                        profile="route", retry_on_auth_failure=False,
+                        client,
+                        "GET",
+                        _client_module.REMOTE_STATUS_PATH,
+                        profile="route",
+                        retry_on_auth_failure=False,
                     )
 
                 self.assertEqual(raised.exception.status_code, status_code)
@@ -462,6 +472,154 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
                 requests = [call.args[1] for call in client._async_api_request.await_args_list]
                 self.assertIn(_client_module.TELEMETRY_V2_PATH, requests)
                 self.assertEqual(_client_module.TELEMETRY_V3_PATH in requests, expect_fallback)
+
+    async def test_toyota_graphql_status_request_uses_fixed_query_and_vin_variable(self) -> None:
+        graphql_response = {
+            "data": {
+                "getVehicleStatus": {
+                    "lastUpdateDateTime": "2025-01-02T03:04:05Z",
+                    "telemetry": {
+                        "odo": {"value": 12000, "unit": "km"},
+                        "fugage": {"value": 55, "unit": "%"},
+                        "range": {"value": 420, "unit": "km"},
+                    },
+                    "tripdetails": {"tripA": {"value": 12.5, "unit": "km"}},
+                    "location": {"latitude": -33.8, "longitude": 151.2},
+                    "vehicleState": {
+                        "tires": {
+                            "frontLeft": {"kpa": 230},
+                            "lastUpdateDateTime": "2025-01-02T03:00:00Z",
+                        }
+                    },
+                }
+            }
+        }
+        client = self.create_client()
+        client._brand_profile = get_brand_profile("toyota")
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: graphql_response,
+                )
+            )
+        )
+
+        with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+            telemetry = await client._async_toyota_graphql_telemetry()
+
+        request = client._http.post.await_args
+        self.assertEqual(request.args, (_client_module.TOYOTA_GRAPHQL_URL,))
+        self.assertEqual(
+            request.kwargs["json"],
+            {
+                "operationName": _client_module.TOYOTA_GRAPHQL_OPERATION_NAME,
+                "query": _client_module.TOYOTA_GRAPHQL_QUERY,
+                "variables": {"vin": "TESTVIN"},
+            },
+        )
+        self.assertEqual(request.kwargs["headers"]["vin"], "TESTVIN")
+        self.assertEqual(request.kwargs["headers"]["x-deviceid"], client.device_id)
+        self.assertEqual(request.kwargs["headers"]["x-api-key"], _client_module.TOYOTA_GRAPHQL_API_KEY)
+        self.assertEqual(request.kwargs["headers"]["x-resolver-api-key"], _client_module.X_API_KEY)
+        self.assertNotIn("X-API-KEY", request.kwargs["headers"])
+        status = _client_module.LexusAUStatus.from_payload(telemetry)
+        self.assertEqual(status.odometer, 12000)
+        self.assertEqual(status.fuel_level, 55)
+        self.assertEqual(status.distance_to_empty, 420)
+        self.assertEqual(status.trip_a, 12.5)
+        self.assertEqual(status.front_left_tire_pressure, 230)
+
+    async def test_toyota_graphql_unauthorized_retry_rebuilds_headers(self) -> None:
+        client = self.create_client()
+        client._brand_profile = get_brand_profile("toyota")
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(status_code=401),
+                    SimpleNamespace(status_code=200, json=lambda: {"data": {"getVehicleStatus": {}}}),
+                ]
+            )
+        )
+
+        async def login(*, force: bool = False) -> None:
+            if force:
+                client._token = SimpleNamespace(access_token="refreshed-token", subject="refreshed-account")
+
+        client.async_login.side_effect = login
+        with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+            await client._async_toyota_graphql_telemetry()
+
+        first, retry = client._http.post.await_args_list
+        self.assertEqual(first.kwargs["headers"]["Authorization"], "Bearer access-token")
+        self.assertEqual(retry.kwargs["headers"]["Authorization"], "Bearer refreshed-token")
+        client.async_login.assert_has_awaits([call(), call(force=True)])
+
+    async def test_toyota_snapshot_includes_new_telemetry_and_vehicle_alert_endpoints(self) -> None:
+        graphql_response = {
+            "data": {
+                "getVehicleStatus": {
+                    "telemetry": {
+                        "odo": {"value": 12000, "unit": "km"},
+                        "fugage": {"value": 55, "unit": "%"},
+                        "range": {"value": 420, "unit": "km"},
+                    },
+                    "vehicleState": {"tires": {"frontLeft": {"kpa": 230}}},
+                }
+            }
+        }
+        client = self.create_snapshot_client(brand="toyota")
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: graphql_response,
+                )
+            )
+        )
+
+        with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+            snapshot = await client.async_get_snapshot()
+
+        requests = client._async_api_request.await_args_list
+        tire_request = next(call for call in requests if call.args[1] == _client_module.TELEMETRY_TIRE_PRESSURE_PATH)
+        alerts_request = next(call for call in requests if call.args[1] == _client_module.VEHICLE_ALERTS_PATH)
+        self.assertEqual(tire_request.kwargs["profile"], "tire_pressure")
+        self.assertEqual(alerts_request.kwargs["profile"], "vehicle_alerts")
+        self.assertEqual(snapshot.status.front_left_tire_pressure, 240)
+        self.assertEqual(snapshot.status.odometer, 12000)
+        self.assertEqual(snapshot.status.fuel_level, 55)
+        self.assertEqual(snapshot.status.distance_to_empty, 420)
+        self.assertEqual(snapshot.vehicle_alerts, {"payload": {"criticalAlertText": "Check vehicle"}})
+        client._http.post.assert_awaited_once()
+
+    async def test_toyota_endpoint_headers_match_captured_request_profiles(self) -> None:
+        client = self.create_client()
+        client._brand_profile = get_brand_profile("toyota")
+        tire_pressure = client._api_headers("tire_pressure")
+        vehicle_alerts = client._api_headers("vehicle_alerts")
+
+        self.assertEqual(tire_pressure["GENERATION"], "21MM")
+        self.assertEqual(tire_pressure["X-BRAND"], "T")
+        self.assertNotIn("X-REGION", tire_pressure)
+        self.assertEqual(vehicle_alerts["X-REGION"], "AU")
+        self.assertEqual(vehicle_alerts["include-renewal"], "false")
+        self.assertNotIn("GENERATION", vehicle_alerts)
+
+    async def test_lexus_snapshot_skips_toyota_only_endpoints(self) -> None:
+        client = self.create_snapshot_client(brand="lexus")
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(post=AsyncMock())
+
+        await client.async_get_snapshot()
+
+        paths = [request.args[1] for request in client._async_api_request.await_args_list]
+        self.assertNotIn(_client_module.TELEMETRY_TIRE_PRESSURE_PATH, paths)
+        self.assertNotIn(_client_module.VEHICLE_ALERTS_PATH, paths)
+        client._http.post.assert_not_awaited()
 
     async def test_snapshot_explicit_opt_in_requests_realtime_electric_status(self) -> None:
         client = self.create_snapshot_client()
