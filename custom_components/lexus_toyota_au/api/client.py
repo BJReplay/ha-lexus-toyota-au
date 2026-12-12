@@ -121,6 +121,7 @@ class LexusAUBaseClient:
         self._allow_full_login = allow_full_login
         self._token_refresh_callback = token_refresh_callback
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
+        self._login_lock = asyncio.Lock()
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
 
@@ -242,6 +243,7 @@ class LexusAUBaseClient:
 
     async def _async_toyota_graphql_telemetry(self) -> dict[str, Any]:
         await self.async_login()
+        token_used = self._require_token()
 
         def graphql_headers() -> dict[str, str]:
             headers = self._api_headers("common")
@@ -264,7 +266,7 @@ class LexusAUBaseClient:
 
         response = await self._http.post(TOYOTA_GRAPHQL_URL, headers=graphql_headers(), json=body)
         if response.status_code == httpx.codes.UNAUTHORIZED:
-            await self.async_login(force=True)
+            await self.async_login(force=True, stale_token=token_used)
             response = await self._http.post(TOYOTA_GRAPHQL_URL, headers=graphql_headers(), json=body)
         if response.status_code >= 400:
             raise LexusAURequestError(
@@ -458,7 +460,23 @@ class LexusAUBaseClient:
             body["value"] = value
         return await self._async_api_request("POST", REMOTE_COMMAND_PATH, profile="route", json_body=body)
 
-    async def async_login(self, *, force: bool = False) -> None:
+    async def async_login(
+        self,
+        *,
+        force: bool = False,
+        stale_token: LexusAUToken | None = None,
+    ) -> None:
+        async with self._login_lock:
+            await self._async_login_locked(force=force, stale_token=stale_token)
+
+    async def _async_login_locked(
+        self,
+        *,
+        force: bool,
+        stale_token: LexusAUToken | None,
+    ) -> None:
+        if force and stale_token is not None and self._token is not stale_token:
+            return
         if not force and self._token and not self._token.should_refresh:
             return
         if self._token and self._token.refresh_token:
@@ -532,6 +550,7 @@ class LexusAUBaseClient:
         retry_on_auth_failure: bool = True,
     ) -> dict[str, Any]:
         await self.async_login()
+        token_used = self._require_token()
         response = await self._http.request(
             method,
             f"{API_BASE_URL}{path}",
@@ -539,7 +558,7 @@ class LexusAUBaseClient:
             json=json_body,
         )
         if response.status_code == httpx.codes.UNAUTHORIZED and retry_on_auth_failure:
-            await self.async_login(force=True)
+            await self.async_login(force=True, stale_token=token_used)
             return await self._async_api_request(method, path, profile=profile, json_body=json_body, retry_on_auth_failure=False)
         if response.status_code >= 400:
             raise LexusAURequestError(

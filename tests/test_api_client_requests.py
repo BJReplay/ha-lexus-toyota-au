@@ -1,5 +1,6 @@
 """Tests for captured Lexus API request construction."""
 
+import asyncio
 import importlib
 import importlib.util
 import sys
@@ -50,6 +51,7 @@ get_brand_profile = _brands_module.get_brand_profile
 class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
     def create_client(self) -> LexusAUBaseClient:
         client = object.__new__(LexusAUBaseClient)
+        client._login_lock = asyncio.Lock()
         client._device_id = "generated-home-assistant-device-id"
         client._vin = "TESTVIN"
         client._vehicle_overview = SimpleNamespace(generation="21MM", region="AU")
@@ -291,6 +293,82 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
 
         client._async_refresh_tokens.assert_awaited_once_with("refresh-token")
         client._async_full_login.assert_not_awaited()
+
+    async def test_concurrent_expiry_checks_refresh_only_once(self) -> None:
+        client = self.create_client()
+        expired_token = _client_module.LexusAUToken(
+            access_token="old-access",
+            id_token="old-id",
+            refresh_token="old-refresh",
+            subject="account",
+            expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
+        refreshed_token = _client_module.LexusAUToken(
+            access_token="new-access",
+            id_token="new-id",
+            refresh_token="new-refresh",
+            subject="account",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        client._token = expired_token
+        client._allow_full_login = False
+        refresh_started = asyncio.Event()
+        release_refresh = asyncio.Event()
+
+        async def refresh(refresh_token: str) -> None:
+            self.assertEqual(refresh_token, "old-refresh")
+            refresh_started.set()
+            await release_refresh.wait()
+            client._token = refreshed_token
+
+        client._async_refresh_tokens = AsyncMock(side_effect=refresh)
+        first = asyncio.create_task(client.async_login())
+        await refresh_started.wait()
+        second = asyncio.create_task(client.async_login())
+        await asyncio.sleep(0)
+        release_refresh.set()
+        await asyncio.gather(first, second)
+
+        client._async_refresh_tokens.assert_awaited_once_with("old-refresh")
+        self.assertIs(client._token, refreshed_token)
+
+    async def test_concurrent_forced_login_skips_replaced_stale_token(self) -> None:
+        client = self.create_client()
+        stale_token = _client_module.LexusAUToken(
+            access_token="old-access",
+            id_token="old-id",
+            refresh_token="old-refresh",
+            subject="account",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        refreshed_token = _client_module.LexusAUToken(
+            access_token="new-access",
+            id_token="new-id",
+            refresh_token="new-refresh",
+            subject="account",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        client._token = stale_token
+        client._allow_full_login = False
+        refresh_started = asyncio.Event()
+        release_refresh = asyncio.Event()
+
+        async def refresh(refresh_token: str) -> None:
+            self.assertEqual(refresh_token, "old-refresh")
+            refresh_started.set()
+            await release_refresh.wait()
+            client._token = refreshed_token
+
+        client._async_refresh_tokens = AsyncMock(side_effect=refresh)
+        first = asyncio.create_task(client.async_login(force=True, stale_token=stale_token))
+        await refresh_started.wait()
+        second = asyncio.create_task(client.async_login(force=True, stale_token=stale_token))
+        await asyncio.sleep(0)
+        release_refresh.set()
+        await asyncio.gather(first, second)
+
+        client._async_refresh_tokens.assert_awaited_once_with("old-refresh")
+        self.assertIs(client._token, refreshed_token)
 
     async def test_refresh_persists_rotated_refresh_token(self) -> None:
         client = object.__new__(LexusAUBaseClient)
@@ -534,6 +612,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_toyota_graphql_unauthorized_retry_rebuilds_headers(self) -> None:
         client = self.create_client()
         client._brand_profile = get_brand_profile("toyota")
+        token_used = client._token
         client.async_login = AsyncMock()
         client._http = SimpleNamespace(
             post=AsyncMock(
@@ -544,7 +623,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        async def login(*, force: bool = False) -> None:
+        async def login(*, force: bool = False, stale_token: Any = None) -> None:
             if force:
                 client._token = SimpleNamespace(access_token="refreshed-token", subject="refreshed-account")
 
@@ -555,7 +634,34 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         first, retry = client._http.post.await_args_list
         self.assertEqual(first.kwargs["headers"]["Authorization"], "Bearer access-token")
         self.assertEqual(retry.kwargs["headers"]["Authorization"], "Bearer refreshed-token")
-        client.async_login.assert_has_awaits([call(), call(force=True)])
+        client.async_login.assert_has_awaits([call(), call(force=True, stale_token=token_used)])
+
+    async def test_api_unauthorized_retry_passes_token_used_to_forced_login(self) -> None:
+        client = self.create_client()
+        token_used = client._token
+        del client._async_api_request
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(
+            request=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(status_code=401),
+                    SimpleNamespace(status_code=200, content=b""),
+                ]
+            )
+        )
+
+        async def login(*, force: bool = False, stale_token: Any = None) -> None:
+            if force:
+                client._token = SimpleNamespace(access_token="refreshed-token", subject="refreshed-account")
+
+        client.async_login.side_effect = login
+        with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+            await client._async_api_request("GET", "/test", profile="route")
+
+        first, retry = client._http.request.await_args_list
+        self.assertEqual(first.kwargs["headers"]["Authorization"], "Bearer access-token")
+        self.assertEqual(retry.kwargs["headers"]["Authorization"], "Bearer refreshed-token")
+        client.async_login.assert_has_awaits([call(), call(force=True, stale_token=token_used)])
 
     async def test_toyota_snapshot_includes_new_telemetry_and_vehicle_alert_endpoints(self) -> None:
         graphql_response = {
