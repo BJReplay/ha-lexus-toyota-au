@@ -149,9 +149,12 @@ If a code expires or does not arrive, choose **Request a new code** to restart a
 ## Notes for contributors
 
 - Stable user-facing features should feel like normal Home Assistant entities, not debugging hooks.
+- An exception to this are enums such as Connector status code, Plug status code and so on, or behavious such as on additional Lexus or Toyota AU models; issues and pull requests are welcomed, and reporting raw states here helps the integration mature.
 - Different vehicles in different model years use different API end points, and the only way to discover what they are is through detailed debugging.  If you are comfortable doing this sort of debugging, are familiar with running Home Assistant in a dev container, and are capable of running your phone in a mode where you can debug it, contact the maintainer via PM at [community.home-assistant.io](http://community.home-assistant.io/) for further details.
-- If you can confirm or refine the current properties (such as Connector status code, Plug status code) on additional Lexus or Toyota AU models, issues and pull requests are welcomed.
 - This is an AU only integration - the underlying end points are AU only, and differ from North America and Europe in authentication, end points, and API.
+- PRs are welcome.
+- Test coverage is incomplete, but new submissions should be as fully tested as possible; new code should test outside of home assistant, and should be tested against a live vehicle.
+- AI assistance is acceptable, but AI slop coded issues or PRs are not welcome and may be closed with little or no comment.
 <!-- ha-marketplace:exclude-end -->
 ## Legal and safety
 

@@ -391,13 +391,13 @@ class LexusAUStatus:
     @property
     def plug_status_state(self) -> str | None:
         if self.plug_status == 12:
-            return "Plugged in, charger off, waiting for scheduled charge"
+            return "Unplugged or Charger Off"
         if self.plug_status == 36:
-            return "Plugged in, charger on, waiting for scheduled charge"
+            return "Waiting for scheduled charge"
         if self.plug_status == 40:
-            return "Plugged in and charging"
+            return "Charging"
         if self.plug_status == 45:
-            return "Plugged in, charging complete"
+            return "Charging complete"
         return "Unknown" if self.plug_status is not None else None
 
     @property
