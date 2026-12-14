@@ -25,7 +25,10 @@ test_climate_preferences._stub_module(
 )
 test_climate_preferences._stub_module(
     "homeassistant.util",
-    dt=SimpleNamespace(now=lambda: datetime.now(ZoneInfo("Australia/Melbourne"))),
+    dt=SimpleNamespace(
+        DEFAULT_TIME_ZONE=ZoneInfo("Australia/Melbourne"),
+        now=lambda: datetime.now(ZoneInfo("Australia/Melbourne")),
+    ),
 )
 
 _calendar = importlib.import_module("custom_components.lexus_toyota_au.calendar")

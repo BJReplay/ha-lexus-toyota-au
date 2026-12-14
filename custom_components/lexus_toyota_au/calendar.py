@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent  # type: ignore
 from homeassistant.config_entries import ConfigEntry  # type: ignore
@@ -60,7 +59,7 @@ class LexusAUChargeCalendar(LexusAUEntity, CalendarEntity):
     @property
     def event(self) -> CalendarEvent | None:
         """Return the current or next scheduled charging window."""
-        timezone = ZoneInfo(self.hass.config.time_zone)
+        timezone = dt_util.DEFAULT_TIME_ZONE
         now = dt_util.now().astimezone(timezone)
         events = _events_for_range(
             self.coordinator.data.electric_status,
@@ -77,7 +76,7 @@ class LexusAUChargeCalendar(LexusAUEntity, CalendarEntity):
         end_date: datetime,
     ) -> list[CalendarEvent]:
         """Return schedule occurrences overlapping the requested time range."""
-        timezone = ZoneInfo(hass.config.time_zone)
+        timezone = dt_util.
         range_start = _as_local_datetime(start_date, timezone)
         range_end = _as_local_datetime(end_date, timezone)
         events = _events_for_range(
@@ -93,7 +92,7 @@ def _events_for_range(
     electric_status: dict[str, Any] | None,
     first_day: date,
     last_day: date,
-    timezone: ZoneInfo,
+    timezone: tzinfo,
 ) -> list[CalendarEvent]:
     schedules = _charge_schedules(electric_status)
     starts = _schedules_of_type(schedules, 1)
@@ -175,7 +174,7 @@ def _parse_weekdays(value: Any) -> frozenset[int]:
     )
 
 
-def _as_local_datetime(value: datetime, timezone: ZoneInfo) -> datetime:
+def _as_local_datetime(value: datetime, timezone: tzinfo) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone)
     return value.astimezone(timezone)
