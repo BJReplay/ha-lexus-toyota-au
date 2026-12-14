@@ -273,7 +273,12 @@ EV_SENSORS: tuple[LexusAUSensorDescription, ...] = (
         key="connector_status_state",
         translation_key="connector_status_state",
         device_class=SensorDeviceClass.ENUM,
-        options=["Connected", "Unknown"],
+        options=[
+            "Unplugged",
+            "Unlocked",
+            "Locked",
+            "Unknown",
+        ],
         icon="mdi:power-plug",
         value_attr="connector_status_state",
     ),

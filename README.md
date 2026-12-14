@@ -8,7 +8,7 @@
   <img src="https://github.com/BJReplay/ha-lexus-toyota-au/blob/main/images/ha.jpg?raw=true" alt="Home Assistant logo" height="44" />
 </p>
 
-[![HACS custom repository](https://img.shields.io/badge/HACS-Custom%20Repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/)
+[![Marketplace](https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/docs/marketplace/)
 ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge)
 ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 [![GitHub Release](https://img.shields.io/github/v/release/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
@@ -22,7 +22,7 @@
 This repository provides a Home Assistant custom integration for Lexus and Toyota Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
-> This integration targets the Lexus and Toyota Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.
+> This integration targets the Lexus and Toyota Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.  It is expected to work in New Zealand as NZ is understood to use the same platform.
 
 ## What this repo does
 
