@@ -76,7 +76,7 @@ class LexusAUChargeCalendar(LexusAUEntity, CalendarEntity):
         end_date: datetime,
     ) -> list[CalendarEvent]:
         """Return schedule occurrences overlapping the requested time range."""
-        timezone = dt_util.
+        timezone = dt_util.DEFAULT_TIME_ZONE
         range_start = _as_local_datetime(start_date, timezone)
         range_end = _as_local_datetime(end_date, timezone)
         events = _events_for_range(
