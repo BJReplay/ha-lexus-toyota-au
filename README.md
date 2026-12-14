@@ -22,7 +22,7 @@
 This repository provides a Home Assistant custom integration for Lexus and Toyota Connected Australia services. It turns supported vehicle cloud features into native Home Assistant entities so you can use your vehicle in dashboards, scenes, scripts, notifications, automations, and history views such as tracking state changes over time.
 
 > [!IMPORTANT]
-> This integration targets the Lexus and Toyota Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.
+> This integration targets the Lexus and Toyota Connected Australia platforms. Other regions use different auth flows and backend contracts and are not expected to work unchanged.  It is expected to work in New Zealand as NZ is understood to use the same platform.
 
 ## What this repo does
 
