@@ -4,6 +4,6 @@
   "hide_default_branch": false,
   "zip_release": true,
   "filename": "lexus_toyota_au.zip",
-  "country": ["AU", "NZ"]
+  "country": ["AU", "NZ"],
   "homeassistant": "2026.11" 
 }
