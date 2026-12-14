@@ -402,8 +402,12 @@ class LexusAUStatus:
 
     @property
     def connector_status_state(self) -> str | None:
-        if self.connector_status in (2, 5):
-            return "Connected"
+        if self.connector_status == 2:
+            return "Unplugged"
+        if self.connector_status == 4:
+            return "Unlocked"
+        if self.connector_status == 5:
+            return "Locked"
         return "Unknown" if self.connector_status is not None else None
 
     @classmethod
