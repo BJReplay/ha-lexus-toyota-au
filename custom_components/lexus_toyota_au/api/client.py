@@ -196,6 +196,7 @@ class LexusAUBaseClient:
         ]
 
         if self._brand_profile.key == BRAND_TOYOTA:
+
             async def optional_graphql_telemetry() -> None:
                 telemetry = await self._toyota_graphql_telemetry()
                 if telemetry is not None:
