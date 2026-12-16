@@ -194,13 +194,12 @@ class LexusAUBaseClient:
             optional("vehicle_health", VEHICLE_HEALTH_PATH, "regional"),
             optional("health_report", VEHICLE_HEALTH_REPORT_PATH, "regional"),
         ]
-        if self._brand_profile.key == BRAND_TOYOTA:
 
+        if self._brand_profile.key == BRAND_TOYOTA:
             async def optional_graphql_telemetry() -> None:
-                try:
-                    extras["graphql_telemetry"] = await self._async_toyota_graphql_telemetry()
-                except (LexusAURequestError, LexusAUProtocolError, httpx.HTTPError) as err:
-                    LOGGER.debug("Optional Toyota GraphQL telemetry request failed: %s", err)
+                telemetry = await self._toyota_graphql_telemetry()
+                if telemetry is not None:
+                    extras["graphql_telemetry"] = telemetry
 
             calls.extend(
                 (
@@ -209,6 +208,7 @@ class LexusAUBaseClient:
                     optional_graphql_telemetry(),
                 )
             )
+
         if vehicle.supports_ev_data:
             calls.append(
                 self._optional_electric_status(
@@ -235,6 +235,16 @@ class LexusAUBaseClient:
             vehicle_alerts=extras.get("vehicle_alerts"),
             health_report=(LexusAUHealthReport.from_payload(extras["health_report"]) if "health_report" in extras else None),
         )
+
+    async def _toyota_graphql_telemetry(self) -> dict[str, Any] | None:
+        """Return Toyota-specific telemetry when available."""
+        if self._brand_profile.key != BRAND_TOYOTA:
+            return None
+        try:
+            return await self._async_toyota_graphql_telemetry()
+        except (LexusAURequestError, LexusAUProtocolError, httpx.HTTPError) as err:
+            LOGGER.debug("Optional Toyota GraphQL telemetry request failed: %s", err)
+            return None
 
     async def _async_fetch_telemetry(self) -> dict[str, Any]:
         """Fetch telemetry with the same v3 fallback used by full snapshots."""

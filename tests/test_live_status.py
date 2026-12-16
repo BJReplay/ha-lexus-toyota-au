@@ -58,9 +58,7 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
                     }
                 }
             ),
-            _async_api_request=AsyncMock(
-                return_value={}
-            )
+            _async_api_request=AsyncMock(return_value={}),
         )
 
         updated = await _live.async_get_live_snapshot(
@@ -84,9 +82,10 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
             _async_fetch_telemetry=AsyncMock(
                 return_value={"payload": {"speed": {"value": 61, "unit": "km/h"}}}
             ),
+            _toyota_graphql_telemetry=AsyncMock(return_value=None),
             _async_api_request=AsyncMock(
                 return_value={"payload": {"vin": "TESTVIN", "status": "0"}}
-            )
+            ),
         )
 
         updated = await _live.async_get_live_snapshot(
@@ -102,12 +101,48 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.battery_level, 70)
         self.assertIs(updated.climate_settings, previous.climate_settings)
         client._async_fetch_telemetry.assert_awaited_once_with()
+        client._toyota_graphql_telemetry.assert_awaited_once_with()
         self.assertEqual(
             [request.args for request in client._async_api_request.await_args_list],
             [
                 ("GET", "/v1/remote/route/engine-status"),
             ],
         )
+
+    async def test_driving_poll_merges_toyota_graphql_telemetry(self) -> None:
+        previous = _snapshot(engine_running=True, speed=0, odometer=12000, fuel_level=40)
+        client = SimpleNamespace(
+            _async_fetch_telemetry=AsyncMock(
+                return_value={"payload": {"speed": {"value": 61, "unit": "km/h"}}}
+            ),
+            _toyota_graphql_telemetry=AsyncMock(
+                return_value={
+                    "payload": {
+                        "odo": {"value": 12345, "unit": "km"},
+                        "fugage": {"value": 55, "unit": "%"},
+                        "distanceToEmpty": {"value": 420, "unit": "km"},
+                        "tripA": {"value": 12.5, "unit": "km"},
+                    }
+                }
+            ),
+            _async_api_request=AsyncMock(
+                return_value={"payload": {"vin": "TESTVIN", "status": "0"}}
+            ),
+        )
+
+        updated = await _live.async_get_live_snapshot(
+            client,
+            previous,
+            charging=False,
+            engine_running=True,
+        )
+
+        self.assertEqual(updated.status.speed, 61)
+        self.assertEqual(updated.status.odometer, 12345)
+        self.assertEqual(updated.status.fuel_level, 55)
+        self.assertEqual(updated.status.distance_to_empty, 420)
+        self.assertEqual(updated.status.trip_a, 12.5)
+        client._toyota_graphql_telemetry.assert_awaited_once_with()
 
 
 if __name__ == "__main__":

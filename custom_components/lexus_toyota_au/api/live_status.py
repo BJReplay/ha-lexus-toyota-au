@@ -28,9 +28,31 @@ _CHARGING_FIELDS = (
     "interior_temperature",
 )
 _DRIVING_FIELDS = (
+    "latitude",
+    "longitude",
+    "location_display_name",
+    "location_updated_at",
+    "fuel_level",
+    "fuel_level_unit",
+    "distance_to_empty",
+    "distance_to_empty_unit",
+    "odometer",
+    "odometer_unit",
+    "trip_a",
+    "trip_a_unit",
+    "trip_b",
+    "trip_b_unit",
     "speed",
     "speed_unit",
     "engine_running",
+    "battery_level",
+    "ev_range",
+    "ev_range_with_climate",
+    "ev_range_unit",
+    "remaining_charge_time_minutes",
+    "plug_status",
+    "plug_in_history",
+    "connector_status",
 )
 
 
@@ -48,11 +70,12 @@ async def async_get_live_snapshot(
         names.append("electric")
         calls.append(client.async_get_realtime_electric_status())
     if engine_running:
-        names.extend(("telemetry", "engine"))
+        names.extend(("telemetry", "engine", "graphql_telemetry"))
         calls.extend(
             (
                 client._async_fetch_telemetry(),
                 client._async_api_request("GET", REMOTE_ENGINE_STATUS_PATH, profile="route"),
+                client._toyota_graphql_telemetry(),
             )
         )
 
@@ -60,6 +83,7 @@ async def async_get_live_snapshot(
     electric_payload = payloads.get("electric")
     telemetry_payload = payloads.get("telemetry")
     engine_payload = payloads.get("engine")
+    graphql_telemetry_payload = payloads.get("graphql_telemetry")
 
     if electric_payload is not None:
         negative_fields = _negative_electric_status_fields(electric_payload)
@@ -71,6 +95,8 @@ async def async_get_live_snapshot(
         merged_payload = _merge_payload_sections(merged_payload, electric_payload)
     if telemetry_payload is not None:
         merged_payload = _merge_payload_sections(merged_payload, telemetry_payload)
+    if graphql_telemetry_payload is not None:
+        merged_payload = _merge_payload_sections(merged_payload, graphql_telemetry_payload)
 
     parsed = LexusAUStatus.from_payload(
         merged_payload,
