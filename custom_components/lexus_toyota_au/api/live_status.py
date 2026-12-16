@@ -12,7 +12,7 @@ from .client import (
     _merge_payload_sections,
     _negative_electric_status_fields,
 )
-from .const import ELECTRIC_STATUS_PATH, REMOTE_ENGINE_STATUS_PATH, TELEMETRY_V2_PATH
+from .const import REMOTE_ENGINE_STATUS_PATH
 from .exceptions import LexusAURequestError
 from .models import LexusAUSnapshot, LexusAUStatus
 
@@ -46,12 +46,12 @@ async def async_get_live_snapshot(
     names: list[str] = []
     if charging:
         names.append("electric")
-        calls.append(client._async_api_request("GET", ELECTRIC_STATUS_PATH, profile="route"))
+        calls.append(client.async_get_realtime_electric_status())
     if engine_running:
         names.extend(("telemetry", "engine"))
         calls.extend(
             (
-                client._async_api_request("GET", TELEMETRY_V2_PATH, profile="regional"),
+                client._async_fetch_telemetry(),
                 client._async_api_request("GET", REMOTE_ENGINE_STATUS_PATH, profile="route"),
             )
         )

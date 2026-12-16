@@ -176,12 +176,7 @@ class LexusAUBaseClient:
                 if name == "climate_settings":
                     extras[name] = (await self.async_get_climate_settings()).raw
                 elif name == "telemetry":
-                    try:
-                        extras[name] = await self._async_api_request("GET", path, profile=profile)
-                    except LexusAURequestError as err:
-                        if err.status_code != 400:
-                            raise
-                        extras[name] = await self._async_api_request("GET", TELEMETRY_V3_PATH, profile=profile)
+                    extras[name] = await self._async_fetch_telemetry()
                 else:
                     extras[name] = await self._async_api_request("GET", path, profile=profile)
             except (LexusAURequestError, httpx.HTTPError) as err:
@@ -240,6 +235,15 @@ class LexusAUBaseClient:
             vehicle_alerts=extras.get("vehicle_alerts"),
             health_report=(LexusAUHealthReport.from_payload(extras["health_report"]) if "health_report" in extras else None),
         )
+
+    async def _async_fetch_telemetry(self) -> dict[str, Any]:
+        """Fetch telemetry with the same v3 fallback used by full snapshots."""
+        try:
+            return await self._async_api_request("GET", TELEMETRY_V2_PATH, profile="regional")
+        except LexusAURequestError as err:
+            if err.status_code != 400:
+                raise
+            return await self._async_api_request("GET", TELEMETRY_V3_PATH, profile="regional")
 
     async def _async_toyota_graphql_telemetry(self) -> dict[str, Any]:
         await self.async_login()

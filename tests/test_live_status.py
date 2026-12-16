@@ -46,7 +46,7 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_charging_poll_updates_charge_fields_only(self) -> None:
         previous = _snapshot(plug_status=40, battery_level=50, speed=12, odometer=1234)
         client = SimpleNamespace(
-            _async_api_request=AsyncMock(
+            async_get_realtime_electric_status=AsyncMock(
                 return_value={
                     "payload": {
                         "vehicleInfo": {
@@ -57,6 +57,9 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
                         }
                     }
                 }
+            ),
+            _async_api_request=AsyncMock(
+                return_value={}
             )
         )
 
@@ -71,19 +74,18 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.battery_level, 80)
         self.assertEqual(updated.status.speed, 12)
         self.assertEqual(updated.status.odometer, 1234)
-        request = client._async_api_request.await_args
-        self.assertEqual(request.args, ("GET", "/oneapi/v3/electric/status"))
-        self.assertEqual(request.kwargs, {"profile": "route"})
+        client.async_get_realtime_electric_status.assert_awaited_once_with()
+        client._async_api_request.assert_not_awaited()
 
     async def test_driving_poll_updates_speed_and_engine_state(self) -> None:
         previous = _snapshot(engine_running=True, speed=0, battery_level=70)
         previous.climate_settings = _models.LexusAUClimateSettings.from_payload({"temperature": 21.5, "temperatureUnit": "C"})
         client = SimpleNamespace(
+            _async_fetch_telemetry=AsyncMock(
+                return_value={"payload": {"speed": {"value": 61, "unit": "km/h"}}}
+            ),
             _async_api_request=AsyncMock(
-                side_effect=[
-                    {"payload": {"speed": {"value": 61, "unit": "km/h"}}},
-                    {"payload": {"vin": "TESTVIN", "status": "0"}},
-                ]
+                return_value={"payload": {"vin": "TESTVIN", "status": "0"}}
             )
         )
 
@@ -99,10 +101,10 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(updated.status.engine_running)
         self.assertEqual(updated.status.battery_level, 70)
         self.assertIs(updated.climate_settings, previous.climate_settings)
+        client._async_fetch_telemetry.assert_awaited_once_with()
         self.assertEqual(
             [request.args for request in client._async_api_request.await_args_list],
             [
-                ("GET", "/oneapi/v2/telemetry"),
                 ("GET", "/v1/remote/route/engine-status"),
             ],
         )
