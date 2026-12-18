@@ -106,9 +106,9 @@ class LexusAUBaseClient:
         username: str,
         password: str,
         device_id: str,
+        http_client: httpx.AsyncClient,
         vin: str | None = None,
         brand: str = DEFAULT_BRAND,
-        timeout: float = 30.0,
         allow_full_login: bool = True,
         token_refresh_callback: Callable[[LexusAUToken], None] | None = None,
     ) -> None:
@@ -117,16 +117,12 @@ class LexusAUBaseClient:
         self._vin = vin.upper() if vin else None
         self._device_id = device_id
         self._brand_profile = get_brand_profile(brand)
-        self._timeout = timeout
         self._allow_full_login = allow_full_login
         self._token_refresh_callback = token_refresh_callback
-        self._http = httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False)
+        self._http = http_client
         self._login_lock = asyncio.Lock()
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
-
-    async def async_close(self) -> None:
-        await self._http.aclose()
 
     @property
     def device_id(self) -> str:

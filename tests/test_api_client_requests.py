@@ -49,6 +49,18 @@ get_brand_profile = _brands_module.get_brand_profile
 
 
 class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def test_base_client_uses_injected_http_client(self) -> None:
+        http_client = object()
+
+        client = LexusAUBaseClient(
+            username="owner@example.com",
+            password="secret",
+            device_id="device-id",
+            http_client=http_client,
+        )
+
+        self.assertIs(client._http, http_client)
+
     def create_client(self) -> LexusAUBaseClient:
         client = object.__new__(LexusAUBaseClient)
         client._login_lock = asyncio.Lock()

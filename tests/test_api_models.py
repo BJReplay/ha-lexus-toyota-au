@@ -51,22 +51,18 @@ class LexusAUStatusTests(unittest.TestCase):
         )
 
         self.assertEqual(status.plug_status, 40)
-        self.assertEqual(status.plug_status_state, "Plugged in and charging")
+        self.assertEqual(status.plug_status_state, "Charging")
         self.assertEqual(status.plug_in_history, 32)
         self.assertEqual(status.remaining_charge_time_minutes, 80)
         self.assertEqual(status.connector_status, 5)
-        self.assertEqual(status.connector_status_state, "Connected")
+        self.assertEqual(status.connector_status_state, "Locked")
 
-    def test_decodes_connected_connector_status_codes(self) -> None:
-        connected_code_2 = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}}
-        )
-        connected_code_5 = LexusAUStatus.from_payload(
-            {"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}}
-        )
+    def test_decodes_connector_status_codes(self) -> None:
+        unplugged_code = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 2}}}})
+        locked_code = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"connectorStatus": 5}}}})
 
-        self.assertEqual(connected_code_2.connector_status_state, "Connected")
-        self.assertEqual(connected_code_5.connector_status_state, "Connected")
+        self.assertEqual(unplugged_code.connector_status_state, "Unplugged")
+        self.assertEqual(locked_code.connector_status_state, "Locked")
 
     def test_parses_interior_temperature_without_using_hvac_setpoint(self) -> None:
         status = LexusAUStatus.from_payload(
@@ -108,9 +104,13 @@ class LexusAUStatusTests(unittest.TestCase):
 
     def test_climate_temperature_patch_validates_bounds_step_and_preserves_metadata(self) -> None:
         payload = {
-            "temperature": 21.5, "temperatureUnit": "C",
-            "minTemp": 18.0, "maxTemp": 29.0, "tempInterval": 0.5,
-            "settingsOn": False, "isCustomerSettings": False,
+            "temperature": 21.5,
+            "temperatureUnit": "C",
+            "minTemp": 18.0,
+            "maxTemp": 29.0,
+            "tempInterval": 0.5,
+            "settingsOn": False,
+            "isCustomerSettings": False,
             "futureSetting": {"enabled": True},
         }
         settings = LexusAUClimateSettings.from_payload({"payload": payload})
@@ -129,19 +129,22 @@ class LexusAUStatusTests(unittest.TestCase):
     def test_climate_seat_updates_preserve_unavailable_operations_and_unknown_fields(self) -> None:
         def group(category, names):
             return {
-                "categoryName": category, "available": True,
-                "acParameters": [
-                    {"name": name, "available": available, "enabled": enabled}
-                    for name, available, enabled in names
+                "categoryName": category,
+                "available": True,
+                "acParameters": [{"name": name, "available": available, "enabled": enabled} for name, available, enabled in names],
+            }
+
+        settings = LexusAUClimateSettings.from_payload(
+            {
+                "settingsOn": False,
+                "isCustomerSettings": False,
+                "futureField": {"unchanged": True},
+                "acOperations": [
+                    group("seatVent", [("ventRearDriver", False, False), ("ventFrontDriver", True, True)]),
+                    group("seatHeat", [("rearDriver", False, False), ("frontDriver", True, False)]),
                 ],
             }
-        settings = LexusAUClimateSettings.from_payload({
-            "settingsOn": False, "isCustomerSettings": False, "futureField": {"unchanged": True},
-            "acOperations": [
-                group("seatVent", [("ventRearDriver", False, False), ("ventFrontDriver", True, True)]),
-                group("seatHeat", [("rearDriver", False, False), ("frontDriver", True, False)]),
-            ],
-        })
+        )
         for mode in ("off", "heat", "vent"):
             with self.subTest(mode=mode):
                 updated = settings.with_preferences({"front_driver_seat": mode})
@@ -160,13 +163,19 @@ class LexusAUStatusTests(unittest.TestCase):
             settings.with_preferences({"front_driver_seat": "heat"})
 
     def test_climate_switches_and_confirmation_respect_capabilities(self) -> None:
-        settings = LexusAUClimateSettings.from_payload({
-            "settingsOn": False, "extendedRuntime": {"available": True, "enabled": False},
-            "acOperations": [{
-                "categoryName": "defrost", "available": True,
-                "acParameters": [{"name": "frontDefrost", "available": True, "enabled": False}],
-            }],
-        })
+        settings = LexusAUClimateSettings.from_payload(
+            {
+                "settingsOn": False,
+                "extendedRuntime": {"available": True, "enabled": False},
+                "acOperations": [
+                    {
+                        "categoryName": "defrost",
+                        "available": True,
+                        "acParameters": [{"name": "frontDefrost", "available": True, "enabled": False}],
+                    }
+                ],
+            }
+        )
         changes = {"front_defrost": True, "extended_runtime": True, "settings_on": True}
         updated = settings.with_preferences(changes)
         self.assertTrue(updated.matches_preferences(updated, changes))
@@ -177,9 +186,15 @@ class LexusAUStatusTests(unittest.TestCase):
             updated.with_preferences({"front_defrost": False})
 
     def test_climate_fahrenheit_settings_keep_native_limits_and_unit(self) -> None:
-        settings = LexusAUClimateSettings.from_payload({
-            "temperature": 72, "temperatureUnit": "F", "minTemp": 60, "maxTemp": 90, "tempInterval": 1,
-        })
+        settings = LexusAUClimateSettings.from_payload(
+            {
+                "temperature": 72,
+                "temperatureUnit": "F",
+                "minTemp": 60,
+                "maxTemp": 90,
+                "tempInterval": 1,
+            }
+        )
         updated = settings.with_preferences({"temperature": 73})
         self.assertEqual(updated.temperature_unit, "\N{DEGREE SIGN}F")
         self.assertEqual(updated.raw["temperatureUnit"], "F")
@@ -261,17 +276,17 @@ class LexusAUStatusTests(unittest.TestCase):
     def test_decodes_charger_off_waiting_status_code(self) -> None:
         status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 12}}}})
 
-        self.assertEqual(status.plug_status_state, "Plugged in, charger off, waiting for scheduled charge")
+        self.assertEqual(status.plug_status_state, "Unplugged or Charger Off")
 
     def test_decodes_charger_on_waiting_status_code(self) -> None:
         status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 36}}}})
 
-        self.assertEqual(status.plug_status_state, "Plugged in, charger on, waiting for scheduled charge")
+        self.assertEqual(status.plug_status_state, "Waiting for scheduled charge")
 
     def test_decodes_plugged_in_charging_complete_status_code(self) -> None:
         status = LexusAUStatus.from_payload({"payload": {"vehicleInfo": {"chargeInfo": {"plugStatus": 45}}}})
 
-        self.assertEqual(status.plug_status_state, "Plugged in, charging complete")
+        self.assertEqual(status.plug_status_state, "Charging complete")
 
     def test_parses_health_report_maintenance_fields(self) -> None:
         report = LexusAUHealthReport.from_payload(
