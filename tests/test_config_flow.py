@@ -24,9 +24,9 @@ except ModuleNotFoundError:
     sys.modules["httpx2"] = httpx2_stub
 
 try:
-    import voluptuous  # type: ignore
+    import probatio  # type: ignore
 except ModuleNotFoundError:
-    voluptuous_stub = types.ModuleType("voluptuous")
+    probatio_stub = types.ModuleType("probatio")
 
     class SchemaField(str):
         def __new__(cls, key, **kwargs):
@@ -34,11 +34,14 @@ except ModuleNotFoundError:
             field.default = kwargs.get("default")
             return field
 
-    voluptuous_stub.Required = lambda key, **kwargs: SchemaField(key, **kwargs)  # type: ignore
-    voluptuous_stub.Optional = lambda key, **kwargs: SchemaField(key, **kwargs)  # type: ignore
-    voluptuous_stub.In = lambda values: values  # type: ignore
-    voluptuous_stub.Schema = lambda value: value  # type: ignore
-    sys.modules["voluptuous"] = voluptuous_stub
+    probatio_stub.Required = lambda key, **kwargs: SchemaField(key, **kwargs)  # type: ignore
+    probatio_stub.Optional = lambda key, **kwargs: SchemaField(key, **kwargs)  # type: ignore
+    probatio_stub.In = lambda values: values  # type: ignore
+    probatio_stub.All = lambda *validators: validators  # type: ignore
+    probatio_stub.Coerce = lambda value_type: value_type  # type: ignore
+    probatio_stub.Range = lambda **kwargs: kwargs  # type: ignore
+    probatio_stub.Schema = lambda value: value  # type: ignore
+    sys.modules["probatio"] = probatio_stub
 
 try:
     import homeassistant.config_entries  # type: ignore
@@ -94,6 +97,34 @@ except ModuleNotFoundError:
     sys.modules["homeassistant.config_entries"] = config_entries_stub
     sys.modules["homeassistant.const"] = const_stub
 
+try:
+    import homeassistant.helpers.httpx_client  # type: ignore
+    import homeassistant.helpers.selector  # type: ignore
+except ModuleNotFoundError:
+    helpers_stub = types.ModuleType("homeassistant.helpers")
+    helpers_stub.__path__ = []  # type: ignore
+    httpx_client_stub = types.ModuleType("homeassistant.helpers.httpx_client")
+    httpx_client_stub.create_async_httpx_client = MagicMock(return_value=object())  # type: ignore
+    selector_stub = types.ModuleType("homeassistant.helpers.selector")
+
+    class TextSelectorType:
+        PASSWORD = "password"
+
+    class TextSelectorConfig:
+        def __init__(self, *, type):
+            self.type = type
+
+    class TextSelector:
+        def __init__(self, config):
+            self.config = config
+
+    selector_stub.TextSelector = TextSelector  # type: ignore
+    selector_stub.TextSelectorConfig = TextSelectorConfig  # type: ignore
+    selector_stub.TextSelectorType = TextSelectorType  # type: ignore
+    sys.modules["homeassistant.helpers"] = helpers_stub
+    sys.modules["homeassistant.helpers.httpx_client"] = httpx_client_stub
+    sys.modules["homeassistant.helpers.selector"] = selector_stub
+
 _ensure_module("custom_components", types.ModuleType("custom_components"))
 if "custom_components" in sys.modules:
     sys.modules["custom_components"].__path__ = [  # type: ignore
@@ -133,22 +164,36 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
             "vin": "TESTVIN",
         }
         entry = SimpleNamespace(data=entry_data, entry_id="entry-id")
-        flow.hass = SimpleNamespace(
-            config_entries=SimpleNamespace(async_get_entry=MagicMock(return_value=entry))
-        )
+        flow.hass = SimpleNamespace(config_entries=SimpleNamespace(async_get_entry=MagicMock(return_value=entry)))
         flow.context = {"entry_id": "entry-id"}
         return flow, entry_data
 
-    async def test_reauth_uses_stored_password_to_start_otp_step(self) -> None:
-        flow, entry_data = self.create_flow()
-        client = SimpleNamespace(
-            async_get_vehicles=AsyncMock(
-                side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))
-            ),
-            async_close=AsyncMock(),
+    async def test_password_field_uses_password_text_selector(self) -> None:
+        flow, _ = self.create_flow()
+
+        form = flow._show_user_form({})
+        password_field = next(field for field in form["data_schema"] if field == "password")
+        password_selector = form["data_schema"][password_field]
+
+        self.assertIsInstance(password_selector, _flow_module.TextSelector)
+        self.assertEqual(
+            password_selector.config.type,
+            _flow_module.TextSelectorType.PASSWORD,
         )
 
-        with patch.object(_flow_module, "LexusAUClient", return_value=client) as client_factory:
+    async def test_reauth_uses_stored_password_to_start_otp_step(self) -> None:
+        flow, entry_data = self.create_flow()
+        client = SimpleNamespace(async_get_vehicles=AsyncMock(side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))))
+        http_client = object()
+
+        with (
+            patch.object(_flow_module, "LexusAUClient", return_value=client) as client_factory,
+            patch.object(
+                _flow_module,
+                "create_async_httpx_client",
+                return_value=http_client,
+            ) as http_client_factory,
+        ):
             result = await flow.async_step_reauth(entry_data)
 
         self.assertEqual(result["step_id"], "otp")
@@ -157,25 +202,25 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
             password="stored-password",
             device_id="existing-device",
             brand="lexus",
+            http_client=http_client,
+        )
+        http_client_factory.assert_called_once_with(
+            flow.hass,
+            follow_redirects=False,
+            timeout=30.0,
         )
         client.async_get_vehicles.assert_awaited_once()
-        client.async_close.assert_not_awaited()
 
     async def test_reauth_falls_back_to_credentials_if_saved_password_is_rejected(self) -> None:
         flow, entry_data = self.create_flow()
-        client = SimpleNamespace(
-            async_get_vehicles=AsyncMock(
-                side_effect=LexusAUAuthError("invalid credentials")
-            ),
-            async_close=AsyncMock(),
-        )
+        client = SimpleNamespace(async_get_vehicles=AsyncMock(side_effect=LexusAUAuthError("invalid credentials")))
 
         with patch.object(_flow_module, "LexusAUClient", return_value=client):
             result = await flow.async_step_reauth(entry_data)
 
         self.assertEqual(result["step_id"], "user")
         self.assertEqual(result["errors"], {"base": "invalid_auth"})
-        client.async_close.assert_awaited_once()
+        self.assertIsNone(flow._auth_client)
 
     async def test_otp_channel_selection_uses_selected_channel_and_saves_it(self) -> None:
         flow, _ = self.create_flow()
@@ -188,29 +233,20 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
         }
         flow._otp_channel_choices = ("Phone", "Email")
         client = SimpleNamespace(
-            async_select_otp_channel=AsyncMock(
-                side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))
-            ),
-            async_close=AsyncMock(),
+            async_select_otp_channel=AsyncMock(side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))),
         )
         flow._auth_client = client
 
         form = await flow.async_step_otp_channel()
-        channel_field = next(
-            field for field in form["data_schema"] if field == "otp_channel"
-        )
+        channel_field = next(field for field in form["data_schema"] if field == "otp_channel")
         self.assertEqual(channel_field.default, "email")
 
         flow._pending_data.pop("otp_channel")
         form = await flow.async_step_otp_channel()
-        channel_field = next(
-            field for field in form["data_schema"] if field == "otp_channel"
-        )
+        channel_field = next(field for field in form["data_schema"] if field == "otp_channel")
         self.assertEqual(channel_field.default, "phone")
 
-        result = await flow.async_step_otp_channel(
-            {"otp_channel": "email", "otp_action": "continue"}
-        )
+        result = await flow.async_step_otp_channel({"otp_channel": "email", "otp_action": "continue"})
 
         self.assertEqual(result["step_id"], "otp")
         self.assertEqual(flow._pending_data["otp_channel"], "email")
@@ -225,31 +261,24 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
             "device_id": "existing-device",
             "otp_channel": "email",
         }
-        previous_client = SimpleNamespace(async_close=AsyncMock())
-        new_client = SimpleNamespace(
-            async_get_vehicles=AsyncMock(
-                side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))
-            ),
-            async_close=AsyncMock(),
-        )
+        previous_client = SimpleNamespace()
+        new_client = SimpleNamespace(async_get_vehicles=AsyncMock(side_effect=LexusAUOTPRequired(SimpleNamespace(payload={}))))
         flow._auth_client = previous_client
 
         with patch.object(_flow_module, "LexusAUClient", return_value=new_client):
-            result = await flow.async_step_otp(
-                {"otp_action": "new_code"}
-            )
+            result = await flow.async_step_otp({"otp_action": "new_code"})
 
         self.assertEqual(result["step_id"], "otp")
-        previous_client.async_close.assert_awaited_once()
         new_client.async_get_vehicles.assert_awaited_once()
+        self.assertIs(flow._auth_client, new_client)
 
     async def test_otp_can_cancel_authentication(self) -> None:
         flow, _ = self.create_flow()
         flow._pending_data = {"email": "owner@example.com"}
-        client = SimpleNamespace(async_close=AsyncMock())
+        client = SimpleNamespace()
         flow._auth_client = client
 
         result = await flow.async_step_otp({"otp_action": "cancel"})
 
         self.assertEqual(result, {"type": "abort", "reason": "authentication_cancelled"})
-        client.async_close.assert_awaited_once()
+        self.assertIsNone(flow._auth_client)
