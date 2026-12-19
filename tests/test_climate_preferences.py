@@ -27,6 +27,7 @@ def _stub_module(name, **attributes):
 
 
 if not hasattr(sys.modules["homeassistant"], "__file__"):
+
     class HomeAssistantError(Exception):
         pass
 
@@ -96,14 +97,23 @@ if not hasattr(sys.modules["homeassistant"], "__file__"):
 
     _stub_module("homeassistant.core", HomeAssistant=object, callback=lambda function: function)
     _stub_module("homeassistant.exceptions", HomeAssistantError=HomeAssistantError, ConfigEntryAuthFailed=ConfigEntryAuthFailed)
-    _stub_module("homeassistant.helpers.update_coordinator", DataUpdateCoordinator=DataUpdateCoordinator, CoordinatorEntity=CoordinatorEntity, UpdateFailed=UpdateFailed)
+    _stub_module(
+        "homeassistant.helpers.update_coordinator",
+        DataUpdateCoordinator=DataUpdateCoordinator,
+        CoordinatorEntity=CoordinatorEntity,
+        UpdateFailed=UpdateFailed,
+    )
     _stub_module("homeassistant.helpers.device_registry", DeviceInfo=dict)
     _stub_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
-    _stub_module("homeassistant.components.climate", ClimateEntity=ClimateEntity, ClimateEntityFeature=ClimateEntityFeature, HVACMode=HVACMode)
+    _stub_module(
+        "homeassistant.components.climate", ClimateEntity=ClimateEntity, ClimateEntityFeature=ClimateEntityFeature, HVACMode=HVACMode
+    )
     _stub_module("homeassistant.components.climate.const", ATTR_HVAC_MODE="hvac_mode")
     _stub_module("homeassistant.components.select", SelectEntity=type("SelectEntity", (), {}))
     _stub_module("homeassistant.components.switch", SwitchEntity=type("SwitchEntity", (), {}))
-    _stub_module("homeassistant.components.button", ButtonEntity=type("ButtonEntity", (), {}), ButtonEntityDescription=ButtonEntityDescription)
+    _stub_module(
+        "homeassistant.components.button", ButtonEntity=type("ButtonEntity", (), {}), ButtonEntityDescription=ButtonEntityDescription
+    )
     sys.modules["homeassistant.const"].ATTR_TEMPERATURE = "temperature"
     sys.modules["homeassistant.const"].UnitOfTemperature = SimpleNamespace(CELSIUS="\N{DEGREE SIGN}C", FAHRENHEIT="\N{DEGREE SIGN}F")
 
@@ -119,22 +129,47 @@ _entity = importlib.import_module("custom_components.lexus_toyota_au.entity")
 def climate_settings(**changes):
     def group(category, parameters):
         return {
-            "categoryName": category, "available": True,
+            "categoryName": category,
+            "available": True,
             "acParameters": [{"name": name, "available": available, "enabled": enabled} for name, available, enabled in parameters],
         }
-    return _models.LexusAUClimateSettings.from_payload({
-        "temperature": 22.0, "temperatureUnit": "C", "minTemp": 18.0, "maxTemp": 29.0,
-        "tempInterval": 0.5, "settingsOn": False, "isCustomerSettings": False,
-        "extendedRuntime": {"available": False, "enabled": False},
-        "futureField": {"preserve": True},
-        "acOperations": [
-            group("defrost", [("frontDefrost", True, False), ("rearDefrost", True, False)]),
-            group("seatHeat", [("frontDriver", True, False), ("frontPassenger", True, False), ("rearDriver", False, False), ("rearPassenger", False, False)]),
-            group("seatVent", [("ventFrontDriver", True, True), ("ventRearDriver", False, False), ("ventFrontPassenger", True, True), ("ventRearPassenger", False, False)]),
-            group("steeringHeaterCat", [("steeringWheel", True, False)]),
-        ],
-        **changes,
-    })
+
+    return _models.LexusAUClimateSettings.from_payload(
+        {
+            "temperature": 22.0,
+            "temperatureUnit": "C",
+            "minTemp": 18.0,
+            "maxTemp": 29.0,
+            "tempInterval": 0.5,
+            "settingsOn": False,
+            "isCustomerSettings": False,
+            "extendedRuntime": {"available": False, "enabled": False},
+            "futureField": {"preserve": True},
+            "acOperations": [
+                group("defrost", [("frontDefrost", True, False), ("rearDefrost", True, False)]),
+                group(
+                    "seatHeat",
+                    [
+                        ("frontDriver", True, False),
+                        ("frontPassenger", True, False),
+                        ("rearDriver", False, False),
+                        ("rearPassenger", False, False),
+                    ],
+                ),
+                group(
+                    "seatVent",
+                    [
+                        ("ventFrontDriver", True, True),
+                        ("ventRearDriver", False, False),
+                        ("ventFrontPassenger", True, True),
+                        ("ventRearPassenger", False, False),
+                    ],
+                ),
+                group("steeringHeaterCat", [("steeringWheel", True, False)]),
+            ],
+            **changes,
+        }
+    )
 
 
 class ClimateNativeTemperatureTests(unittest.TestCase):
@@ -334,7 +369,10 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(submitted.raw, expected.raw)
         self.assertFalse(submitted.settings_on)
         self.assertTrue(submitted.operation("defrost", "rearDefrost")["enabled"])
-        self.assertEqual([call[0] for call in coordinator.client.mock_calls], ["async_get_climate_settings", "async_set_climate_settings", "async_get_climate_settings"])
+        self.assertEqual(
+            [call[0] for call in coordinator.client.mock_calls],
+            ["async_get_climate_settings", "async_set_climate_settings", "async_get_climate_settings"],
+        )
         self.assertEqual(coordinator.pending_climate_count, 0)
         self.assertEqual(coordinator.data.climate_settings.temperature, 21.5)
         self.assertIs(coordinator.data.status, before)
@@ -365,13 +403,13 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_engine_controls_still_use_their_original_command_paths(self):
         coordinator = self.create_coordinator()
-        coordinator.client.async_start_engine_inferred = AsyncMock()
-        coordinator.client.async_stop_engine_inferred = AsyncMock()
+        coordinator.client.async_start_engine = AsyncMock()
+        coordinator.client.async_stop_engine = AsyncMock()
         coordinator._async_begin_command_confirmation = AsyncMock()
         await coordinator.async_engine_start()
         await coordinator.async_engine_stop()
-        coordinator.client.async_start_engine_inferred.assert_awaited_once_with()
-        coordinator.client.async_stop_engine_inferred.assert_awaited_once_with()
+        coordinator.client.async_start_engine.assert_awaited_once_with()
+        coordinator.client.async_stop_engine.assert_awaited_once_with()
         coordinator.client.async_set_climate_settings.assert_not_awaited()
 
     async def test_seat_modes_follow_names_capabilities_and_mutual_exclusion(self):
@@ -389,12 +427,21 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         heat_group = next(group for group in settings.raw["acOperations"] if group["categoryName"] == "seatHeat")
         heat_group["available"] = False
         self.assertEqual(settings.seat_options("front_driver_seat"), ["off", "vent"])
-        self.assertEqual(settings.with_preferences({"front_driver_seat": "off"}).raw["acOperations"], [
-            {**group, "acParameters": [
-                {**parameter, "enabled": False} if group["categoryName"] == "seatVent" and parameter["name"] == "ventFrontDriver" else parameter
-                for parameter in group["acParameters"]
-            ]} for group in settings.raw["acOperations"]
-        ])
+        self.assertEqual(
+            settings.with_preferences({"front_driver_seat": "off"}).raw["acOperations"],
+            [
+                {
+                    **group,
+                    "acParameters": [
+                        {**parameter, "enabled": False}
+                        if group["categoryName"] == "seatVent" and parameter["name"] == "ventFrontDriver"
+                        else parameter
+                        for parameter in group["acParameters"]
+                    ],
+                }
+                for group in settings.raw["acOperations"]
+            ],
+        )
 
     async def test_pending_draft_survives_refresh_and_latest_edit_wins(self):
         coordinator = self.create_coordinator()
@@ -601,6 +648,70 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         focused.assert_awaited_once_with(coordinator.client, coordinator.data, charging=False, engine_running=True)
         coordinator.client.async_get_snapshot.assert_not_awaited()
         self.assertEqual(coordinator.update_interval.total_seconds(), 60)
+
+    def test_driving_field_changes_activate_polling_but_units_and_history_do_not(self):
+        initial = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator).data
+        previous = replace(initial, status=replace(initial.status, engine_running=False))
+        current = replace(
+            previous,
+            status=replace(previous.status, odometer=1234),
+        )
+        self.assertEqual(
+            _live_coordinator._poll_mode(current, previous),
+            _live_coordinator.PollMode.ENGINE_RUNNING,
+        )
+
+        excluded_fields_changed = replace(
+            previous,
+            status=replace(
+                previous.status,
+                fuel_level_unit="%",
+                plug_in_history=1,
+            ),
+        )
+        self.assertEqual(
+            _live_coordinator._poll_mode(excluded_fields_changed, previous),
+            _live_coordinator.PollMode.NORMAL,
+        )
+
+        charging_previous = replace(
+            previous,
+            status=replace(previous.status, plug_status=40),
+        )
+        charging_current = replace(
+            charging_previous,
+            status=replace(charging_previous.status, distance_to_empty=250),
+        )
+        self.assertEqual(
+            _live_coordinator._poll_mode(charging_current, charging_previous),
+            _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING,
+        )
+
+    async def test_driving_field_change_is_remembered_for_next_poll(self):
+        coordinator = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator)
+        previous = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, engine_running=False, odometer=100),
+        )
+        current = replace(previous, status=replace(previous.status, odometer=101))
+        coordinator.data = previous
+        coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
+        coordinator.client.async_get_snapshot.return_value = current
+
+        fetched = await coordinator._async_update_data()
+
+        self.assertEqual(coordinator.update_interval.total_seconds(), 60)
+        self.assertIs(coordinator._previous_snapshot, previous)
+        coordinator.data = fetched
+        with patch.object(
+            _live_coordinator,
+            "async_get_live_snapshot",
+            new_callable=AsyncMock,
+            return_value=fetched,
+        ) as focused:
+            await coordinator._async_update_data()
+
+        focused.assert_awaited_once_with(coordinator.client, fetched, charging=False, engine_running=True)
 
     async def test_command_refreshes_do_not_use_explicit_realtime_action(self):
         for coordinator_class in (_coordinator.LexusAUCoordinator, _live_coordinator.LexusAULiveCoordinator):

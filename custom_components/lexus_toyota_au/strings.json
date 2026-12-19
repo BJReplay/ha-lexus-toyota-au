@@ -85,19 +85,19 @@
       "engine_stop": {
         "name": "Engine stop"
       },
-      "lock_boot_trial": {
+      "lock_boot": {
         "name": "Lock boot"
       },
-      "unlock_boot_trial": {
+      "unlock_boot": {
         "name": "Unlock boot"
       },
-      "flash_headlights_trial": {
+      "flash_headlights": {
         "name": "Headlights"
       },
-      "sound_horn_trial": {
+      "sound_horn": {
         "name": "Horn"
       },
-      "buzzer_warning_trial": {
+      "buzzer_warning": {
         "name": "Buzzer"
       }
     },

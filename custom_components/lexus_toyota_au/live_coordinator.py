@@ -12,7 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
 from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignore
 
 from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
-from .api.live_status import async_get_live_snapshot
+from .api.live_status import _DRIVING_FIELDS, async_get_live_snapshot
 from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
 from .coordinator import LexusAUCoordinator
 
@@ -34,6 +34,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
     def __init__(self, hass, entry, client) -> None:
         super().__init__(hass, entry, client)
         self._last_full_refresh_monotonic: float | None = None
+        self._previous_snapshot: LexusAUSnapshot | None = None
 
     async def _async_fetch_data(
         self,
@@ -41,7 +42,8 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         use_realtime_electric_status: bool = False,
     ) -> LexusAUSnapshot:
         """Fetch either a complete snapshot or the active fields that are due."""
-        mode = _poll_mode(self.data)
+        previous_snapshot = self.data
+        mode = _poll_mode(self.data, self._previous_snapshot)
         full_refresh_due = self._full_refresh_due()
         focused = self.data is not None and mode is not PollMode.NORMAL and not full_refresh_due and not use_realtime_electric_status
 
@@ -61,13 +63,26 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
                 self._last_full_refresh_monotonic = monotonic()
                 poll_kind = "full"
         except LexusAUAuthError as err:
-            self._apply_live_poll_interval(success=False, snapshot=self.data)
+            self._apply_live_poll_interval(
+                success=False,
+                snapshot=self.data,
+                previous_snapshot=self._previous_snapshot,
+            )
             raise ConfigEntryAuthFailed from err
         except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
-            self._apply_live_poll_interval(success=False, snapshot=self.data)
+            self._apply_live_poll_interval(
+                success=False,
+                snapshot=self.data,
+                previous_snapshot=self._previous_snapshot,
+            )
             raise UpdateFailed(str(err)) from err
         else:
-            self._apply_live_poll_interval(success=True, snapshot=snapshot)
+            self._previous_snapshot = previous_snapshot
+            self._apply_live_poll_interval(
+                success=True,
+                snapshot=snapshot,
+                previous_snapshot=previous_snapshot,
+            )
             LOGGER.debug(
                 "Completed %s poll (mode=%s, full_refresh_due=%s)",
                 poll_kind,
@@ -87,6 +102,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         *,
         success: bool,
         snapshot: LexusAUSnapshot | None,
+        previous_snapshot: LexusAUSnapshot | None,
     ) -> None:
         """Select an exact active interval or the normal jittered interval."""
         if success:
@@ -94,7 +110,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         else:
             self._poll_failure_count += 1
 
-        mode = _poll_mode(snapshot)
+        mode = _poll_mode(snapshot, previous_snapshot)
         if mode is PollMode.NORMAL:
             next_poll_seconds = self._next_background_poll_seconds()
         else:
@@ -114,13 +130,18 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         )
 
 
-def _poll_mode(snapshot: LexusAUSnapshot | None) -> PollMode:
+def _poll_mode(
+    snapshot: LexusAUSnapshot | None,
+    previous_snapshot: LexusAUSnapshot | None = None,
+) -> PollMode:
     """Return the active mode represented by a snapshot."""
     if snapshot is None:
         return PollMode.NORMAL
     charging = snapshot.status.plug_status == 40
-    engine_running = snapshot.status.engine_running is True or (
-        snapshot.status.speed is not None and snapshot.status.speed > 0
+    engine_running = (
+        snapshot.status.engine_running is True
+        or (snapshot.status.speed is not None and snapshot.status.speed > 0)
+        or _driving_fields_changed(snapshot, previous_snapshot)
     )
     if charging and engine_running:
         return PollMode.CHARGING_AND_ENGINE_RUNNING
@@ -129,3 +150,16 @@ def _poll_mode(snapshot: LexusAUSnapshot | None) -> PollMode:
     if engine_running:
         return PollMode.ENGINE_RUNNING
     return PollMode.NORMAL
+
+
+def _driving_fields_changed(
+    snapshot: LexusAUSnapshot,
+    previous_snapshot: LexusAUSnapshot | None,
+) -> bool:
+    """Return whether a non-unit, non-history driving field changed."""
+    if previous_snapshot is None:
+        return False
+    return any(
+        not field.endswith(("_unit", "_history")) and getattr(snapshot.status, field) != getattr(previous_snapshot.status, field)
+        for field in _DRIVING_FIELDS
+    )
