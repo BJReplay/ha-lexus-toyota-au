@@ -81,8 +81,8 @@ from .redact import redact_mapping
 
 LOGGER = logging.getLogger(__name__)
 _PKCE_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-_TRIAL_HAZARD_FLASH_DURATION_SECONDS = 1.0
-_TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS = 1.0
+_HAZARD_FLASH_DURATION_SECONDS = 1.0
+_HEADLIGHT_FLASH_DURATION_SECONDS = 1.0
 _REALTIME_STATUS_POLL_INTERVAL_SECONDS = 30
 _REALTIME_STATUS_POLL_ATTEMPTS = 2
 HeaderProfile = Literal[
@@ -418,36 +418,34 @@ class LexusAUBaseClient:
     async def async_unlock_doors(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_DOOR_UNLOCK, auto_fix_popup=False)
 
-    async def async_start_engine_inferred(self) -> dict[str, Any]:
+    async def async_start_engine(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_ENGINE_START, value=COMMAND_VALUE_ON)
 
-    async def async_stop_engine_inferred(self) -> dict[str, Any]:
+    async def async_stop_engine(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_ENGINE_STOP, value=COMMAND_VALUE_OFF)
 
-    async def async_lock_boot_trial(self) -> dict[str, Any]:
+    async def async_lock_boot(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_TRUNK_LOCK, value=COMMAND_VALUE_ON)
 
-    async def async_unlock_boot_trial(self) -> dict[str, Any]:
+    async def async_unlock_boot(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_TRUNK_UNLOCK, value=COMMAND_VALUE_OFF)
 
-    async def async_hazard_on_inferred(self) -> dict[str, Any]:
+    async def async_hazard_on(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_HAZARD_ON, value=COMMAND_VALUE_ON)
 
-    async def async_hazard_off_inferred(self) -> dict[str, Any]:
+    async def async_hazard_off(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_HAZARD_OFF, value=COMMAND_VALUE_OFF)
 
     async def async_flash_hazards(self) -> dict[str, Any]:
-        return await self._async_momentary_command_sequence(COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _TRIAL_HAZARD_FLASH_DURATION_SECONDS)
+        return await self._async_momentary_command_sequence(COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _HAZARD_FLASH_DURATION_SECONDS)
 
-    async def async_flash_headlights_trial(self) -> dict[str, Any]:
-        return await self._async_momentary_command_sequence(
-            COMMAND_HEADLIGHT_ON, COMMAND_HEADLIGHT_OFF, _TRIAL_HEADLIGHT_FLASH_DURATION_SECONDS
-        )
+    async def async_flash_headlights(self) -> dict[str, Any]:
+        return await self._async_momentary_command_sequence(COMMAND_HEADLIGHT_ON, COMMAND_HEADLIGHT_OFF, _HEADLIGHT_FLASH_DURATION_SECONDS)
 
-    async def async_sound_horn_trial(self) -> dict[str, Any]:
+    async def async_sound_horn(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_SOUND_HORN)
 
-    async def async_buzzer_warning_trial(self) -> dict[str, Any]:
+    async def async_buzzer_warning(self) -> dict[str, Any]:
         return await self.async_send_remote_command(COMMAND_BUZZER_WARNING)
 
     async def _async_momentary_command_sequence(self, on_command: str, off_command: str, duration: float) -> dict[str, Any]:

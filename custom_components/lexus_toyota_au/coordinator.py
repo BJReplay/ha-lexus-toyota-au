@@ -96,7 +96,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
             return False
         error: BaseException | None = self.last_exception
         if isinstance(error, UpdateFailed):
-            error = error.__cause__
+            error = getattr(error, "__cause__", None)
         if isinstance(error, LexusAURequestError):
             return error.is_transient
         return isinstance(error, (httpx.HTTPError, TimeoutError))
@@ -239,32 +239,32 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         )
 
     async def async_engine_start(self) -> None:
-        """Start the vehicle engine using the inferred AU command."""
-        await self.client.async_start_engine_inferred()
+        """Start the vehicle engine using the AU command."""
+        await self.client.async_start_engine()
         await self._async_begin_command_confirmation(
             command_name="engine start",
             predicate=lambda snapshot: snapshot.status.engine_running is True,
         )
 
     async def async_engine_stop(self) -> None:
-        """Stop the vehicle engine using the inferred AU command."""
-        await self.client.async_stop_engine_inferred()
+        """Stop the vehicle engine using the AU command."""
+        await self.client.async_stop_engine()
         await self._async_begin_command_confirmation(
             command_name="engine stop",
             predicate=lambda snapshot: snapshot.status.engine_running is False,
         )
 
-    async def async_lock_boot_trial(self) -> None:
-        """Trial boot lock using the inferred AU command pattern."""
-        await self.client.async_lock_boot_trial()
+    async def async_lock_boot(self) -> None:
+        """Boot lock using the AU command pattern."""
+        await self.client.async_lock_boot()
         await self._async_begin_command_confirmation(
             command_name="boot lock",
             predicate=_snapshot_is_boot_locked,
         )
 
-    async def async_unlock_boot_trial(self) -> None:
-        """Trial boot unlock using the inferred AU command pattern."""
-        await self.client.async_unlock_boot_trial()
+    async def async_unlock_boot(self) -> None:
+        """Boot unlock using the AU command pattern."""
+        await self.client.async_unlock_boot()
         await self._async_begin_command_confirmation(
             command_name="boot unlock",
             predicate=_snapshot_is_boot_unlocked,
@@ -275,17 +275,17 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         await self.client.async_flash_hazards()
         await self._async_refresh_after_command()
 
-    async def async_flash_headlights_trial(self) -> None:
-        """Trial the headlight flash command."""
-        await self.client.async_flash_headlights_trial()
+    async def async_flash_headlights(self) -> None:
+        """Flash the headlights."""
+        await self.client.async_flash_headlights()
 
-    async def async_sound_horn_trial(self) -> None:
-        """Trial the horn command."""
-        await self.client.async_sound_horn_trial()
+    async def async_sound_horn(self) -> None:
+        """Sound the horn."""
+        await self.client.async_sound_horn()
 
-    async def async_buzzer_warning_trial(self) -> None:
-        """Trial the buzzer command."""
-        await self.client.async_buzzer_warning_trial()
+    async def async_buzzer_warning(self) -> None:
+        """Trigger the buzzer warning."""
+        await self.client.async_buzzer_warning()
 
     async def _async_request_remote_refresh(self) -> None:
         """Request that the vehicle upload fresh state."""
