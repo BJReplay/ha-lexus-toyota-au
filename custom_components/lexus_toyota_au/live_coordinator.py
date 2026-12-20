@@ -27,6 +27,19 @@ class PollMode(StrEnum):
     ENGINE_RUNNING = "engine_running"
     CHARGING_AND_ENGINE_RUNNING = "charging_and_engine_running"
 
+    @property
+    def label(self) -> str:
+        """Return the display label for this polling mode."""
+        return _POLL_MODE_LABELS[self]
+
+
+_POLL_MODE_LABELS = {
+    PollMode.NORMAL: "Normal",
+    PollMode.CHARGING: "Charging",
+    PollMode.ENGINE_RUNNING: "Engine Running",
+    PollMode.CHARGING_AND_ENGINE_RUNNING: "Charging and Engine Running",
+}
+
 
 class LexusAULiveCoordinator(LexusAUCoordinator):
     """Use focused one-minute polls while charging or driving."""
@@ -35,6 +48,11 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
         super().__init__(hass, entry, client)
         self._last_full_refresh_monotonic: float | None = None
         self._previous_snapshot: LexusAUSnapshot | None = None
+
+    @property
+    def poll_mode(self) -> PollMode:
+        """Return the current mode calculated from the latest snapshots."""
+        return _poll_mode(self.data, self._previous_snapshot)
 
     async def _async_fetch_data(
         self,

@@ -64,6 +64,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         self._otp_channel_choices: tuple[str, ...] = ()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Collect account credentials and begin authentication."""
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip().lower()
@@ -122,6 +123,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         )
 
     async def async_step_otp(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Submit an authentication code or handle code resend and cancellation."""
         errors: dict[str, str] = {}
         if self._auth_client is None or self._pending_data is None:
             return self.async_abort(reason="otp_session_expired")
@@ -170,6 +172,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         )
 
     async def async_step_otp_channel(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose the delivery channel for a one-time authentication code."""
         errors: dict[str, str] = {}
         if self._auth_client is None or self._pending_data is None or not self._otp_channel_choices:
             return self.async_abort(reason="otp_session_expired")
@@ -333,6 +336,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         self._auth_client = None
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> Any:
+        """Reauthenticate an existing entry and restore its selected vehicle."""
         self._reauth_entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
         self._default_email = entry_data[CONF_EMAIL]
         self._default_brand = entry_data.get(CONF_BRAND, DEFAULT_BRAND)
@@ -383,6 +387,7 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
     ) -> LexusAUOptionsFlow:
+        """Create the options flow for an existing config entry."""
         return LexusAUOptionsFlow(config_entry)
 
 
@@ -391,6 +396,7 @@ class LexusAUOptionsFlow(config_entries.OptionsFlow):
         self._config_entry = config_entry
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Display or save the background refresh interval."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         schema = Schema(

@@ -62,6 +62,7 @@ class LexusAUClient(LexusAUBaseClient):
         self._selected_otp_channel: str | None = None
 
     async def async_submit_otp(self, otp: str) -> Any:
+        """Submit the one-time password for the pending login challenge."""
         if self._auth_state is None:
             raise LexusAUProtocolError("No OTP authentication challenge is pending")
         self._pending_otp = otp.strip()
@@ -71,6 +72,7 @@ class LexusAUClient(LexusAUBaseClient):
         return await self.async_test_connection()
 
     async def async_select_otp_channel(self, channel: str) -> Any:
+        """Select an available one-time-password delivery channel."""
         if self._auth_state is None or not self._auth_state.awaiting_otp_channel:
             raise LexusAUProtocolError("No OTP delivery channel selection is pending")
         selected = next(

@@ -127,17 +127,21 @@ class LexusAUBaseClient:
 
     @property
     def device_id(self) -> str:
+        """Return the client device identifier used for API requests."""
         return self._device_id
 
     @property
     def brand_name(self) -> str:
+        """Return the configured vehicle brand name."""
         return self._brand_profile.name
 
     @property
     def vin(self) -> str:
+        """Return the selected vehicle VIN."""
         return self._require_vin()
 
     async def async_test_connection(self) -> LexusAUStatus | list[LexusAUVehicleOverview]:
+        """Check connectivity by listing vehicles or reading the selected vehicle."""
         if self._vin is None:
             return await self.async_get_vehicles()
         return (await self.async_get_snapshot()).status
@@ -148,10 +152,12 @@ class LexusAUBaseClient:
         await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
 
     async def async_get_vehicles(self) -> list[LexusAUVehicleOverview]:
+        """Fetch the vehicles associated with the authenticated account."""
         payload = await self._async_api_request("GET", VEHICLE_GUID_PATH, profile="common")
         return LexusAUVehicleOverview.list_from_guid_payload(payload)
 
     def select_vehicle(self, vehicle: LexusAUVehicleOverview) -> None:
+        """Select a vehicle for subsequent requests made by this client."""
         self._vin = vehicle.vin.upper()
         self._vehicle_overview = vehicle
 
@@ -160,6 +166,7 @@ class LexusAUBaseClient:
         *,
         use_realtime_electric_status: bool = False,
     ) -> LexusAUSnapshot:
+        """Fetch a vehicle snapshot, optionally using realtime EV status."""
         if self._vehicle_overview is None and self._vin is not None:
             await self.async_get_vehicle_overview()
         self._require_selected_vehicle()
@@ -373,6 +380,7 @@ class LexusAUBaseClient:
         raise LexusAURequestError("EV realtime status request did not complete")
 
     async def async_get_vehicle_overview(self) -> LexusAUVehicleOverview:
+        """Return metadata for the selected vehicle, fetching it if needed."""
         vin = self._require_vin()
         if self._vehicle_overview is not None and self._vehicle_overview.vin.upper() == vin:
             return self._vehicle_overview
@@ -383,9 +391,11 @@ class LexusAUBaseClient:
         raise LexusAUProtocolError("The selected vehicle is no longer associated with this account")
 
     async def async_get_remote_status(self) -> LexusAUStatus:
+        """Return the parsed status from a complete vehicle snapshot."""
         return (await self.async_get_snapshot()).status
 
     async def async_get_climate_settings(self) -> LexusAUClimateSettings:
+        """Fetch and parse the vehicle's saved remote-start climate settings."""
         payload = await self._async_api_request("GET", CLIMATE_SETTINGS_PATH, profile="route_no_brand")
         data = _payload_section(payload)
         if not any(key in data for key in ("temperature", "settingsOn", "acOperations")):
@@ -393,6 +403,7 @@ class LexusAUBaseClient:
         return LexusAUClimateSettings.from_payload(payload)
 
     async def async_set_climate_settings(self, settings: LexusAUClimateSettings) -> None:
+        """Save climate settings and verify the API acknowledged the update."""
         response = await self._async_api_request(
             "PUT",
             CLIMATE_SETTINGS_PATH,
@@ -411,6 +422,7 @@ class LexusAUBaseClient:
                 raise LexusAURequestError(f"Climate settings PUT was rejected: {code}")
 
     async def async_refresh_remote_status(self) -> dict[str, Any]:
+        """Request an immediate refresh of the vehicle's remote status."""
         return await self._async_api_request(
             "POST",
             REMOTE_REFRESH_PATH,
@@ -419,6 +431,7 @@ class LexusAUBaseClient:
         )
 
     async def async_wake_vehicle(self) -> dict[str, Any]:
+        """Send a wake request to the selected vehicle."""
         return await self._async_api_request(
             "POST",
             REMOTE_WAKE_PATH,
@@ -426,39 +439,51 @@ class LexusAUBaseClient:
         )
 
     async def async_lock_doors(self) -> dict[str, Any]:
+        """Lock the selected vehicle's doors."""
         return await self.async_send_remote_command(COMMAND_DOOR_LOCK, auto_fix_popup=False)
 
     async def async_unlock_doors(self) -> dict[str, Any]:
+        """Unlock the selected vehicle's doors."""
         return await self.async_send_remote_command(COMMAND_DOOR_UNLOCK, auto_fix_popup=False)
 
     async def async_start_engine(self) -> dict[str, Any]:
+        """Start the selected vehicle's engine remotely."""
         return await self.async_send_remote_command(COMMAND_ENGINE_START, value=COMMAND_VALUE_ON)
 
     async def async_stop_engine(self) -> dict[str, Any]:
+        """Stop the selected vehicle's engine remotely."""
         return await self.async_send_remote_command(COMMAND_ENGINE_STOP, value=COMMAND_VALUE_OFF)
 
     async def async_lock_boot(self) -> dict[str, Any]:
+        """Lock the selected vehicle's boot."""
         return await self.async_send_remote_command(COMMAND_TRUNK_LOCK, value=COMMAND_VALUE_ON)
 
     async def async_unlock_boot(self) -> dict[str, Any]:
+        """Unlock the selected vehicle's boot."""
         return await self.async_send_remote_command(COMMAND_TRUNK_UNLOCK, value=COMMAND_VALUE_OFF)
 
     async def async_hazard_on(self) -> dict[str, Any]:
+        """Turn the selected vehicle's hazard lights on."""
         return await self.async_send_remote_command(COMMAND_HAZARD_ON, value=COMMAND_VALUE_ON)
 
     async def async_hazard_off(self) -> dict[str, Any]:
+        """Turn the selected vehicle's hazard lights off."""
         return await self.async_send_remote_command(COMMAND_HAZARD_OFF, value=COMMAND_VALUE_OFF)
 
     async def async_flash_hazards(self) -> dict[str, Any]:
+        """Flash the hazard lights briefly, then turn them off."""
         return await self._async_momentary_command_sequence(COMMAND_HAZARD_ON, COMMAND_HAZARD_OFF, _HAZARD_FLASH_DURATION_SECONDS)
 
     async def async_flash_headlights(self) -> dict[str, Any]:
+        """Flash the headlights briefly, then turn them off."""
         return await self._async_momentary_command_sequence(COMMAND_HEADLIGHT_ON, COMMAND_HEADLIGHT_OFF, _HEADLIGHT_FLASH_DURATION_SECONDS)
 
     async def async_sound_horn(self) -> dict[str, Any]:
+        """Sound the selected vehicle's horn."""
         return await self.async_send_remote_command(COMMAND_SOUND_HORN)
 
     async def async_buzzer_warning(self) -> dict[str, Any]:
+        """Trigger the selected vehicle's buzzer warning."""
         return await self.async_send_remote_command(COMMAND_BUZZER_WARNING)
 
     async def _async_momentary_command_sequence(self, on_command: str, off_command: str, duration: float) -> dict[str, Any]:
@@ -474,6 +499,7 @@ class LexusAUBaseClient:
         value: int | None = None,
         auto_fix_popup: bool | None = None,
     ) -> dict[str, Any]:
+        """Send a remote command with optional value and popup handling."""
         body: dict[str, Any] = {}
         if auto_fix_popup is not None:
             body["autoFixPopup"] = auto_fix_popup
@@ -488,6 +514,7 @@ class LexusAUBaseClient:
         force: bool = False,
         stale_token: LexusAUToken | None = None,
     ) -> None:
+        """Authenticate or refresh tokens when the current token needs renewal."""
         async with self._login_lock:
             await self._async_login_locked(force=force, stale_token=stale_token)
 

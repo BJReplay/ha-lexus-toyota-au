@@ -34,10 +34,12 @@ class LexusAUToken:
 
     @property
     def is_expired(self) -> bool:
+        """Report whether the access token has expired."""
         return datetime.now(UTC) >= self.expires_at
 
     @property
     def should_refresh(self) -> bool:
+        """Report whether the access token is within one minute of expiry."""
         return datetime.now(UTC) >= self.expires_at - timedelta(seconds=60)
 
 
@@ -54,16 +56,19 @@ class LexusAUVehicleOverview:
 
     @property
     def display_name(self) -> str:
+        """Return the nickname, model name, or VIN for display."""
         return self.nickname or self.model_name or self.vin
 
     @property
     def redacted_vin(self) -> str:
+        """Return a VIN with identifying characters obscured."""
         if len(self.vin) <= 7:
             return "..."
         return f"{self.vin[:2]}...{self.vin[-5:]}"
 
     @property
     def selection_label(self) -> str:
+        """Return the vehicle label shown during vehicle selection."""
         details = " ".join(part for part in (self.model_year, self.model_name) if part)
         if self.nickname and details:
             return f"{self.nickname} - {details}"
@@ -71,10 +76,12 @@ class LexusAUVehicleOverview:
 
     @property
     def supports_ev_data(self) -> bool:
+        """Report whether the vehicle advertises electric-vehicle data."""
         features = self.raw.get("features")
         return self.ev_vehicle or (isinstance(features, dict) and features.get("evBattery") == 1)
 
     def supports_remote_capability(self, capability: str) -> bool | None:
+        """Return a remote capability value, or None when it is unknown."""
         capabilities = self.raw.get("remoteServiceCapabilities")
         if not isinstance(capabilities, dict):
             return None
@@ -83,6 +90,7 @@ class LexusAUVehicleOverview:
 
     @classmethod
     def from_vehicle_payload(cls, candidate: dict[str, Any]) -> LexusAUVehicleOverview | None:
+        """Parse a vehicle overview, returning None when it has no VIN."""
         vin = _first_string(candidate, "vin", "VIN")
         if not vin:
             return None
@@ -114,6 +122,7 @@ class LexusAUVehicleOverview:
 
     @classmethod
     def from_guid_payload(cls, response: dict[str, Any], expected_vin: str) -> LexusAUVehicleOverview:
+        """Find the requested vehicle in a GUID response or create a fallback."""
         for vehicle in cls.list_from_guid_payload(response):
             if vehicle.vin == expected_vin.upper():
                 return vehicle
@@ -133,6 +142,7 @@ class LexusAUHealthReport:
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUHealthReport:
+        """Parse maintenance information from a health report response."""
         maintenance = _payload(payload).get("maintenanceInformation")
         if not isinstance(maintenance, dict):
             return cls()
@@ -155,6 +165,7 @@ class LexusAUClimateSettings:
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> LexusAUClimateSettings:
+        """Parse saved climate settings and their supported temperature limits."""
         data = deepcopy(_payload(payload))
         raw_unit = _string(data, "temperatureUnit")
         temperature_unit = _normalise_temperature_unit(raw_unit)
@@ -172,6 +183,7 @@ class LexusAUClimateSettings:
 
     @property
     def supports_temperature(self) -> bool:
+        """Report whether the temperature setting has valid bounds and increments."""
         return (
             self.temperature_unit is not None
             and _climate_number(self.temperature) is not None
@@ -204,6 +216,7 @@ class LexusAUClimateSettings:
         return None
 
     def seat_options(self, key: str) -> list[ClimateSeatMode]:
+        """Return supported off, heating, and ventilation modes for a seat."""
         heat_name, vent_name = CLIMATE_SEATS[key]
         options: list[ClimateSeatMode] = []
         if self.operation("seatHeat", heat_name) is not None:
@@ -213,6 +226,7 @@ class LexusAUClimateSettings:
         return ["off", *options] if options else []
 
     def supports_preference(self, key: str) -> bool:
+        """Report whether the requested climate preference is available."""
         if key == "temperature":
             return self.supports_temperature
         if key == "settings_on":
@@ -227,6 +241,7 @@ class LexusAUClimateSettings:
         return False
 
     def preference_value(self, key: str) -> ClimatePreferenceValue | None:
+        """Return a preference's current value when it can be determined."""
         if key == "temperature":
             return self.temperature
         if key == "settings_on":
@@ -288,6 +303,7 @@ class LexusAUClimateSettings:
         return LexusAUClimateSettings.from_payload(updated.raw)
 
     def matches_preferences(self, expected: LexusAUClimateSettings, keys: Mapping[str, ClimatePreferenceValue]) -> bool:
+        """Check whether the requested preference values match this instance."""
         for key in keys:
             if not self.supports_preference(key):
                 return False
@@ -378,6 +394,7 @@ class LexusAUStatus:
 
     @property
     def total_range_unit(self) -> str | None:
+        """Return the range unit only when fuel and EV ranges are compatible."""
         if self.ev_range is None:
             return None
         if self.distance_to_empty is None:
@@ -390,6 +407,7 @@ class LexusAUStatus:
 
     @property
     def plug_status_state(self) -> str | None:
+        """Map the electric charging code to a human-readable state."""
         if self.plug_status == 12:
             return "Unplugged or Charger Off"
         if self.plug_status == 36:
@@ -402,6 +420,7 @@ class LexusAUStatus:
 
     @property
     def connector_status_state(self) -> str | None:
+        """Map the charging connector code to a human-readable state."""
         if self.connector_status == 2:
             return "Unplugged"
         if self.connector_status == 4:
@@ -417,6 +436,7 @@ class LexusAUStatus:
         *,
         engine_payload: dict[str, Any] | None = None,
     ) -> LexusAUStatus:
+        """Parse vehicle status fields from remote and optional engine payloads."""
         data = _payload(payload)
         latitude, longitude, location_display_name, location_updated_at = _location_details(data)
         doors = _door_states(data)

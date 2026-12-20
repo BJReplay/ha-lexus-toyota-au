@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import logging
+from dataclasses import dataclass
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription  # type: ignore
 from homeassistant.config_entries import ConfigEntry  # type: ignore
@@ -192,13 +191,16 @@ class LexusAUApplyClimatePreferences(LexusAUClimatePreferenceEntity, ButtonEntit
 
     @property
     def supported(self) -> bool:
+        """Report whether climate settings are available to apply."""
         return self.coordinator.climate_settings is not None
 
     @property
     def available(self) -> bool:
+        """Enable the button only when climate changes are pending."""
         return super().available and self.coordinator.pending_climate_count > 0
 
     async def async_press(self) -> None:
+        """Apply the staged climate preference changes."""
         await self.coordinator.async_apply_climate_preferences()
 
 
