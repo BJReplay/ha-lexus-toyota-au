@@ -123,6 +123,7 @@ class LexusAUBaseClient:
         self._login_lock = asyncio.Lock()
         self._token: LexusAUToken | None = None
         self._vehicle_overview: LexusAUVehicleOverview | None = None
+        self._realtime_status_request_no: str | None = None
 
     @property
     def device_id(self) -> str:
@@ -338,24 +339,36 @@ class LexusAUBaseClient:
 
     async def async_get_realtime_electric_status(self) -> dict[str, Any]:
         """Request fresh EV data and poll until the vehicle completes its update."""
-        response = await self._async_api_request("POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime")
-        request_no = _payload_section(response).get("appRequestNo")
-        if not isinstance(request_no, str) or not request_no:
-            raise LexusAUProtocolError("EV realtime status request returned no appRequestNo")
+        request_no = self._realtime_status_request_no
+        for request_attempt in range(2):
+            if request_no is None:
+                response = await self._async_api_request("POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime")
+                request_no = _payload_section(response).get("appRequestNo")
+                if not isinstance(request_no, str) or not request_no:
+                    raise LexusAUProtocolError("EV realtime status request returned no appRequestNo")
+                self._realtime_status_request_no = request_no
 
-        status_path = f"{ELECTRIC_STATUS_PATH}?{urlencode({'realtime-status': request_no})}"
-        for attempt in range(_REALTIME_STATUS_POLL_ATTEMPTS):
-            if attempt:
-                await asyncio.sleep(_REALTIME_STATUS_POLL_INTERVAL_SECONDS)
-            response = await self._async_api_request("GET", status_path, profile="route")
-            result = _payload_section(response).get("realtimeStatusResult")
-            if not isinstance(result, dict):
-                raise LexusAUProtocolError("EV realtime status response has no realtimeStatusResult")
-            status = result.get("status")
-            if status == 0:
-                return response
-            if status != 9:
-                raise LexusAUProtocolError(f"EV realtime status returned unexpected status: {status!r}")
+            status_path = f"{ELECTRIC_STATUS_PATH}?{urlencode({'realtime-status': request_no})}"
+            try:
+                for attempt in range(_REALTIME_STATUS_POLL_ATTEMPTS):
+                    if attempt:
+                        await asyncio.sleep(_REALTIME_STATUS_POLL_INTERVAL_SECONDS)
+                    response = await self._async_api_request("GET", status_path, profile="route")
+                    result = _payload_section(response).get("realtimeStatusResult")
+                    if not isinstance(result, dict):
+                        raise LexusAUProtocolError("EV realtime status response has no realtimeStatusResult")
+                    status = result.get("status")
+                    if status == 0:
+                        return response
+                    if status != 9:
+                        raise LexusAUProtocolError(f"EV realtime status returned unexpected status: {status!r}")
+
+                raise LexusAURequestError("EV realtime status request did not complete")
+            except (LexusAURequestError, LexusAUProtocolError, httpx.HTTPError):
+                self._realtime_status_request_no = None
+                if request_attempt:
+                    raise
+                request_no = None
 
         raise LexusAURequestError("EV realtime status request did not complete")
 

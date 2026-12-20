@@ -10,11 +10,12 @@
 
 [![Marketplace](https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge&logo=homeassistant&logoColor=white)](https://hacs.xyz/docs/marketplace/)
 ![Australia region](https://img.shields.io/badge/Region-Australia-0A84FF?style=for-the-badge)
+![New Zealand region](https://img.shields.io/badge/Region-New_Zealand-0A84FF?style=for-the-badge)
 ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 [![GitHub Release](https://img.shields.io/github/v/release/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
 [![hacs_downloads](https://img.shields.io/github/downloads/BJReplay/ha-lexus-toyota-au/latest/total?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
 [![GitHub License](https://img.shields.io/github/license/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au?tab=Apache-2.0-1-ov-file)
-[![GitHub commit activity](https://img.shields.io/github/commit-activity/y/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
+[![GitHub commit activity](https://img.shields.io/github/commit-activity/y/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=0A84FF)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
 [![Maintenance](https://img.shields.io/maintenance/yes/2026?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
 <!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
