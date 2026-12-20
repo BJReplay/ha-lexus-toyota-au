@@ -37,14 +37,15 @@ LexusAUStatus = _models.LexusAUStatus
 LexusAUVehicleOverview = _models.LexusAUVehicleOverview
 
 
-def _snapshot(**status_values):
+def _snapshot(*, ev_vehicle: bool = False, **status_values):
     status = LexusAUStatus(fetched_at=datetime.now(UTC), **status_values)
-    return LexusAUSnapshot(vehicle=LexusAUVehicleOverview(vin="TESTVIN"), status=status)
+    vehicle = LexusAUVehicleOverview(vin="TESTVIN", ev_vehicle=ev_vehicle)
+    return LexusAUSnapshot(vehicle=vehicle, status=status)
 
 
 class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_charging_poll_updates_charge_fields_only(self) -> None:
-        previous = _snapshot(plug_status=40, battery_level=50, speed=12, odometer=1234)
+        previous = _snapshot(ev_vehicle=True, plug_status=40, battery_level=50, speed=12, odometer=1234)
         client = SimpleNamespace(
             async_get_realtime_electric_status=AsyncMock(
                 return_value={
@@ -74,6 +75,22 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.odometer, 1234)
         client.async_get_realtime_electric_status.assert_awaited_once_with()
         client._async_api_request.assert_not_awaited()
+
+    async def test_charging_poll_skips_electric_status_for_non_ev(self) -> None:
+        previous = _snapshot(plug_status=40, battery_level=50)
+        client = SimpleNamespace(
+            async_get_realtime_electric_status=AsyncMock(),
+        )
+
+        updated = await _live.async_get_live_snapshot(
+            client,
+            previous,
+            charging=True,
+            engine_running=False,
+        )
+
+        self.assertEqual(updated.status.battery_level, 50)
+        client.async_get_realtime_electric_status.assert_not_awaited()
 
     async def test_driving_poll_updates_speed_and_engine_state(self) -> None:
         previous = _snapshot(engine_running=True, speed=0, battery_level=70)

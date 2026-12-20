@@ -64,6 +64,7 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
     def create_client(self) -> LexusAUBaseClient:
         client = object.__new__(LexusAUBaseClient)
         client._login_lock = asyncio.Lock()
+        client._realtime_status_request_no = None
         client._device_id = "generated-home-assistant-device-id"
         client._vin = "TESTVIN"
         client._vehicle_overview = SimpleNamespace(generation="21MM", region="AU")
@@ -525,6 +526,54 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         )
         sleep.assert_awaited_once_with(30)
 
+    async def test_realtime_status_reuses_request_id_after_success(self) -> None:
+        client = self.create_client()
+        client._async_api_request = AsyncMock(
+            side_effect=[
+                {"payload": {"appRequestNo": "request-123"}},
+                {"payload": {"realtimeStatusResult": {"status": 0}}},
+                {"payload": {"realtimeStatusResult": {"status": 0}}},
+            ]
+        )
+
+        await client.async_get_realtime_electric_status()
+        await client.async_get_realtime_electric_status()
+
+        self.assertEqual(
+            [request.args for request in client._async_api_request.await_args_list],
+            [
+                ("POST", "/oneapi/v2/electric/realtime-status"),
+                ("GET", "/oneapi/v3/electric/status?realtime-status=request-123"),
+                ("GET", "/oneapi/v3/electric/status?realtime-status=request-123"),
+            ],
+        )
+
+    async def test_realtime_status_fetches_new_request_id_after_failure(self) -> None:
+        client = self.create_client()
+        client._async_api_request = AsyncMock(
+            side_effect=[
+                {"payload": {"appRequestNo": "request-123"}},
+                {"payload": {"realtimeStatusResult": {"status": 0}}},
+                LexusAURequestError("stale request id"),
+                {"payload": {"appRequestNo": "request-456"}},
+                {"payload": {"realtimeStatusResult": {"status": 0}}},
+            ]
+        )
+
+        await client.async_get_realtime_electric_status()
+        await client.async_get_realtime_electric_status()
+
+        self.assertEqual(
+            [request.args for request in client._async_api_request.await_args_list],
+            [
+                ("POST", "/oneapi/v2/electric/realtime-status"),
+                ("GET", "/oneapi/v3/electric/status?realtime-status=request-123"),
+                ("GET", "/oneapi/v3/electric/status?realtime-status=request-123"),
+                ("POST", "/oneapi/v2/electric/realtime-status"),
+                ("GET", "/oneapi/v3/electric/status?realtime-status=request-456"),
+            ],
+        )
+
     async def test_snapshot_and_convenience_reads_default_to_standard_electric_status(self) -> None:
         for method_name in ("async_get_snapshot", "async_get_remote_status", "async_test_connection"):
             with self.subTest(method=method_name):
@@ -772,6 +821,9 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         client._async_api_request = AsyncMock(
             side_effect=[
                 {"payload": {"appRequestNo": "request-123"}},
+                {"payload": {"realtimeStatusResult": {"status": 9}}},
+                {"payload": {"realtimeStatusResult": {"status": 9}}},
+                {"payload": {"appRequestNo": "request-456"}},
                 {"payload": {"realtimeStatusResult": {"status": 9}}},
                 {"payload": {"realtimeStatusResult": {"status": 9}}},
             ]

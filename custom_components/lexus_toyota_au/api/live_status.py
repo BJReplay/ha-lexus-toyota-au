@@ -66,7 +66,7 @@ async def async_get_live_snapshot(
     """Fetch only active-state endpoints and merge them into the last snapshot."""
     calls: list[Any] = []
     names: list[str] = []
-    if charging:
+    if previous.vehicle.supports_ev_data:
         names.append("electric")
         calls.append(client.async_get_realtime_electric_status())
     if engine_running:
