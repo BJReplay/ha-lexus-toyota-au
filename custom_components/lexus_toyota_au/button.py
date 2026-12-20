@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import logging
+
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription  # type: ignore
 from homeassistant.config_entries import ConfigEntry  # type: ignore
 from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers import entity_registry as er  # type: ignore
 from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
 from .entity import LexusAUClimatePreferenceEntity, LexusAUEntity, setup_climate_entities
 
+_LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class LexusAUButtonDescription(ButtonEntityDescription):
@@ -99,6 +103,67 @@ BUTTONS: tuple[LexusAUButtonDescription, ...] = (
     ),
 )
 
+# Unique IDs renamed in v0.3.06.
+BUTTON_UNIQUE_ID_MIGRATIONS = {
+    "lock_boot_trial": "lock_boot",
+    "unlock_boot_trial": "unlock_boot",
+    "flash_headlights_trial": "flash_headlights",
+    "sound_horn_trial": "sound_horn",
+    "buzzer_warning_trial": "buzzer_warning",
+}
+
+def migrate_button_unique_ids(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+) -> None:
+    """Migrate legacy button unique IDs without recreating entities."""
+    registry = er.async_get(hass)
+
+    for old_key, new_key in BUTTON_UNIQUE_ID_MIGRATIONS.items():
+        old_unique_id = f"{entry.entry_id}_{old_key}"
+        new_unique_id = f"{entry.entry_id}_{new_key}"
+
+        old_entity_id = registry.async_get_entity_id(
+            "button", DOMAIN, old_unique_id
+        )
+        if old_entity_id is None:
+            # Fresh installation or already migrated.
+            continue
+
+        entity = registry.async_get(old_entity_id)
+        if entity is None or entity.config_entry_id != entry.entry_id:
+            _LOGGER.warning(
+                "Skipping button migration for %s: "
+                "entity registry ownership mismatch",
+                old_entity_id,
+            )
+            continue
+
+        # Detect an entity already registered with the new unique ID.
+        new_entity_id = registry.async_get_entity_id(
+            "button", DOMAIN, new_unique_id
+        )
+        if new_entity_id is not None:
+            _LOGGER.warning(
+                "Skipping button migration for %s: "
+                "new unique ID %s already belongs to %s",
+                old_entity_id,
+                new_unique_id,
+                new_entity_id,
+            )
+            continue
+
+        registry.async_update_entity(
+            old_entity_id,
+            new_unique_id=new_unique_id,
+        )
+
+        _LOGGER.debug(
+            "Migrated button %s: unique ID %s -> %s",
+            old_entity_id,
+            old_unique_id,
+            new_unique_id,
+        )
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -106,6 +171,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up button entities from a config entry."""
+    migrate_button_unique_ids(hass, entry)
     coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
     descriptions = (
         description
