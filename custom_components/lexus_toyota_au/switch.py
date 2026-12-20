@@ -40,14 +40,17 @@ class LexusAUClimatePreferenceSwitch(LexusAUClimatePreferenceEntity, SwitchEntit
 
     @property
     def is_on(self) -> bool | None:
+        """Return the staged or confirmed boolean preference value."""
         settings = self.coordinator.climate_settings
         value = settings.preference_value(self.preference_key) if settings is not None else None
         return value if isinstance(value, bool) else None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        """Stage this climate preference as enabled."""
         await self.coordinator.async_stage_climate_preferences({self.preference_key: True})
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stage this climate preference as disabled."""
         await self.coordinator.async_stage_climate_preferences({self.preference_key: False})
 
 

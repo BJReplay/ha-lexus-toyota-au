@@ -237,6 +237,39 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         )
         return coordinator
 
+    def test_poll_mode_labels(self):
+        labels = {
+            _live_coordinator.PollMode.NORMAL: "Normal",
+            _live_coordinator.PollMode.CHARGING: "Charging",
+            _live_coordinator.PollMode.ENGINE_RUNNING: "Engine Running",
+            _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING: "Charging and Engine Running",
+        }
+        for mode, label in labels.items():
+            with self.subTest(mode=mode):
+                self.assertEqual(mode.label, label)
+
+    def test_live_coordinator_exposes_current_poll_mode(self):
+        coordinator = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator)
+        self.assertEqual(coordinator.poll_mode, _live_coordinator.PollMode.NORMAL)
+
+        coordinator.data = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, plug_status=40),
+        )
+        self.assertEqual(coordinator.poll_mode, _live_coordinator.PollMode.CHARGING)
+
+        coordinator.data = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, engine_running=True),
+        )
+        self.assertEqual(coordinator.poll_mode, _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING)
+
+        coordinator.data = replace(
+            coordinator.data,
+            status=replace(coordinator.data.status, plug_status=12),
+        )
+        self.assertEqual(coordinator.poll_mode, _live_coordinator.PollMode.ENGINE_RUNNING)
+
     async def test_failed_polls_keep_cached_entities_only_for_transient_errors(self):
         transport_error = type("TransportError", (Exception,), {})
         errors = [

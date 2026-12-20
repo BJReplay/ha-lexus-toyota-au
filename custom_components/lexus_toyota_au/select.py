@@ -37,16 +37,19 @@ class LexusAUSeatPreference(LexusAUClimatePreferenceEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
+        """Return the available modes for this seat preference."""
         settings = self.coordinator.climate_settings
         return list(settings.seat_options(self.preference_key)) if settings is not None else []
 
     @property
     def current_option(self) -> str | None:
+        """Return the currently selected seat preference."""
         settings = self.coordinator.climate_settings
         value = settings.preference_value(self.preference_key) if settings is not None else None
         return value if isinstance(value, str) else None
 
     async def async_select_option(self, option: str) -> None:
+        """Stage a supported seat heating or ventilation mode."""
         if option not in ("off", "heat", "vent") or option not in self.options:
             raise HomeAssistantError(f"Unsupported seat preference: {option}")
         await self.coordinator.async_stage_climate_preferences({self.preference_key: option})

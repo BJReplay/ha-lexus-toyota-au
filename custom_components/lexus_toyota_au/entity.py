@@ -49,15 +49,18 @@ class LexusAUClimatePreferenceEntity(LexusAUEntity):
 
     @property
     def supported(self) -> bool:
+        """Report whether confirmed settings expose this preference."""
         settings = self.coordinator.climate_settings
         return settings is not None and settings.supports_preference(self.preference_key)
 
     @property
     def available(self) -> bool:
+        """Require both entity availability and preference support."""
         return super().available and self.supported
 
     @property
     def extra_state_attributes(self) -> dict[str, bool | int | str | None]:
+        """Expose validation and count details for staged preferences."""
         return self.coordinator.climate_pending_attributes
 
 

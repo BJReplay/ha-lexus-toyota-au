@@ -18,11 +18,13 @@ from homeassistant.const import (  # type: ignore
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant  # type: ignore
+from homeassistant.helpers.entity import EntityCategory  # type: ignore
 from homeassistant.helpers.entity_platform import AddEntitiesCallback  # type: ignore
 
 from .const import DOMAIN
 from .coordinator import LexusAUCoordinator
 from .entity import LexusAUEntity
+from .live_coordinator import LexusAULiveCoordinator
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -291,9 +293,13 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Lexus AU status sensors."""
-    coordinator: LexusAUCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: LexusAULiveCoordinator = hass.data[DOMAIN][entry.entry_id]
     descriptions = SENSORS + (EV_SENSORS if coordinator.data.vehicle.supports_ev_data else ())
-    async_add_entities(LexusAUSensor(coordinator, description) for description in descriptions)
+    entities: list[SensorEntity] = [
+        LexusAUSensor(coordinator, description) for description in descriptions
+    ]
+    entities.append(LexusAUPollModeSensor(coordinator))
+    async_add_entities(entities)
 
 
 class LexusAUSensor(LexusAUEntity, SensorEntity):
@@ -330,3 +336,21 @@ class LexusAUSensor(LexusAUEntity, SensorEntity):
             settings = self.coordinator.data.climate_settings
             return getattr(settings, self.entity_description.unit_attr) if settings else None
         return getattr(self.coordinator.data.status, self.entity_description.unit_attr)
+
+
+class LexusAUPollModeSensor(LexusAUEntity, SensorEntity):
+    """Expose the adaptive background polling mode as a diagnostic sensor."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:sync"
+    _attr_translation_key = "poll_mode"
+
+    def __init__(self, coordinator: LexusAULiveCoordinator) -> None:
+        """Initialize the poll mode sensor."""
+        super().__init__(coordinator, "poll_mode")
+        self._live_coordinator = coordinator
+
+    @property
+    def native_value(self) -> str:
+        """Return the current polling mode's display label."""
+        return self._live_coordinator.poll_mode.label

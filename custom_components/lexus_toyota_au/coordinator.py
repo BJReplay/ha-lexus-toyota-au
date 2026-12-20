@@ -103,10 +103,12 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
 
     @property
     def pending_climate_count(self) -> int:
+        """Return the number of staged climate preference changes."""
         return len(self._pending_climate)
 
     @property
     def climate_pending_attributes(self) -> dict[str, bool | int | str | None]:
+        """Describe staged climate edits and any validation issue."""
         error = None
         settings = self.data.climate_settings if self.data is not None else None
         if self._pending_climate:
@@ -144,6 +146,7 @@ class LexusAUCoordinator(DataUpdateCoordinator[LexusAUSnapshot]):
         return settings.with_preferences(valid_changes)
 
     async def async_stage_climate_preferences(self, changes: dict[str, ClimatePreferenceValue]) -> None:
+        """Validate and stage climate preference changes for later application."""
         async with self._climate_lock:
             settings = self.climate_settings
             if settings is None:

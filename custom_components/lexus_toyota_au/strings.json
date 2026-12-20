@@ -306,6 +306,9 @@
       },
       "last_tire_pressure_update": {
         "name": "Last tyre pressure update"
+      },
+      "poll_mode": {
+        "name": "Poll Mode"
       }
     }
   }
