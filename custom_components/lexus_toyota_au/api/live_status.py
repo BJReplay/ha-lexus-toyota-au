@@ -65,10 +65,10 @@ async def async_get_live_snapshot(
         )
 
     payloads = dict(zip(names, await asyncio.gather(*calls), strict=True))
-    electric_payload = payloads.get("electric")
+    electric_payload = None
     electric_values: dict[str, Any] = {}
     if previous.vehicle.supports_ev_data:
-        electric_payload, electric_values = accept_live_electric_status(client, previous, electric_payload)
+        electric_payload, electric_values = accept_live_electric_status(client, previous, payloads["electric"])
     telemetry_payload = payloads.get("telemetry")
     engine_payload = payloads.get("engine")
     graphql_telemetry_payload = payloads.get("graphql_telemetry")

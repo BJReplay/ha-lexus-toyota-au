@@ -29,22 +29,32 @@ CHARGING_FIELDS = (
     "connector_status",
     "interior_temperature",
 )
+_CHARGE_PROGRESS_FIELDS = frozenset(CHARGING_FIELDS) - {"interior_temperature", "ev_range_unit"}
+
+
+class _UnusableRequestID(LexusAUProtocolError):
+    """The GET response no longer represents a usable realtime request."""
 
 
 @dataclass(slots=True)
 class _ElectricPollState:
     vin: str
     last_post: float | None = None
-    acquired_at: datetime | None = None
+    acquired_at: dict[str, datetime] = field(default_factory=dict)
     values: dict[str, Any] = field(default_factory=dict)
 
-    def remember(self, payload: dict[str, Any], acquired_at: datetime) -> None:
-        """Keep the last known value for each field when a sample is partial."""
-        parsed = LexusAUStatus.from_payload(payload)
-        self.values.update({name: value for name in CHARGING_FIELDS if (value := getattr(parsed, name)) is not None})
-        if parsed.plug_status == 45:
-            self.values["remaining_charge_time_minutes"] = None
-        self.acquired_at = acquired_at
+    def is_newer(self, name: str, acquired_at: datetime) -> bool:
+        previous = self.acquired_at.get(name)
+        return previous is None or acquired_at > previous
+
+    def remember(self, values: dict[str, Any], acquired_at: datetime) -> bool:
+        """Advance only the fields actually supplied by this sample."""
+        updates = {name: value for name, value in values.items() if self.is_newer(name, acquired_at)}
+        if updates.get("plug_status") == 45 and self.is_newer("remaining_charge_time_minutes", acquired_at):
+            updates["remaining_charge_time_minutes"] = None
+        self.values.update(updates)
+        self.acquired_at.update(dict.fromkeys(updates, acquired_at))
+        return bool(updates)
 
 
 def _state(client: LexusAUBaseClient, vin: str) -> _ElectricPollState:
@@ -67,16 +77,22 @@ def _acquisition(payload: dict[str, Any]) -> datetime | None:
     return result if result.tzinfo is not None else None
 
 
-def _best_full_sample(snapshot: LexusAUSnapshot) -> tuple[datetime, dict[str, Any]] | None:
-    """Prefer the newest acquisition, with the dedicated endpoint winning ties."""
-    best = None
+def _sample_values(payload: dict[str, Any]) -> dict[str, Any]:
+    parsed = LexusAUStatus.from_payload(payload)
+    return {name: value for name in CHARGING_FIELDS if (value := getattr(parsed, name)) is not None}
+
+
+def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
+    """Combine partial sources; the dedicated endpoint wins equal timestamps."""
+    samples = []
     for payload in (snapshot.electric_status, snapshot.status.raw.get("electricStatus")):
         if not isinstance(payload, dict) or _negative_electric_status_fields(payload):
             continue
         acquired_at = _acquisition(payload)
-        if acquired_at is not None and (best is None or acquired_at > best[0]):
-            best = acquired_at, payload
-    return best
+        if acquired_at is not None:
+            samples.append((acquired_at, payload))
+    for acquired_at, payload in sorted(samples, key=lambda sample: sample[0], reverse=True):
+        state.remember(_sample_values(payload), acquired_at)
 
 
 def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUSnapshot) -> LexusAUSnapshot:
@@ -84,26 +100,34 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
-    sample = _best_full_sample(snapshot)
-    if sample is not None:
-        acquired_at, payload = sample
-        if state.acquired_at is None or acquired_at > state.acquired_at:
-            state.remember(payload, acquired_at)
+    _remember_full_samples(state, snapshot)
     if not state.values:
         return snapshot
     # Leave the original electric payload intact for the charge-schedule calendar.
     return replace(snapshot, status=replace(snapshot.status, **state.values))
 
 
+def _clear_request_id(client: LexusAUBaseClient, request_no: str) -> None:
+    if client._realtime_status_request_no == request_no:
+        client._realtime_status_request_no = None
+
+
 async def _read(client: LexusAUBaseClient, request_no: str) -> dict[str, Any] | None:
     path = f"{ELECTRIC_STATUS_PATH}?{urlencode({'realtime-status': request_no})}"
-    response = await client._async_api_request("GET", path, profile="route")
+    try:
+        response = await client._async_api_request("GET", path, profile="route")
+    except LexusAURequestError as err:
+        if err.status_code in (404, 410):
+            _clear_request_id(client, request_no)
+            raise _UnusableRequestID(f"Realtime EV request ID is unavailable (HTTP {err.status_code})") from err
+        raise
     result = _payload_section(response).get("realtimeStatusResult")
     status = result.get("status") if isinstance(result, dict) else None
     if status == 9:
         return None
     if status != 0:
-        raise LexusAUProtocolError(f"EV realtime status returned unexpected status: {status!r}")
+        _clear_request_id(client, request_no)
+        raise _UnusableRequestID(f"EV realtime status returned unexpected status: {status!r}")
     negative_fields = _negative_electric_status_fields(response)
     if negative_fields:
         raise LexusAURequestError("Focused electric status returned negative fields: " + ", ".join(sorted(negative_fields)))
@@ -119,62 +143,96 @@ async def _renew(client: LexusAUBaseClient) -> dict[str, Any] | None:
     return await _read(client, request_no)
 
 
+def _can_retain_readings(state: _ElectricPollState, err: Exception, operation: str) -> bool:
+    if not state.values or (isinstance(err, LexusAURequestError) and not err.is_transient):
+        return False
+    LOGGER.debug(
+        "Realtime EV %s failed; retaining readings (latest acquisition %s): %s; renewal failed; retaining readings" if operation == "renewal" else
+        "Realtime EV %s failed; retaining readings (latest acquisition %s): %s",
+        operation,
+        max(state.acquired_at.values(), default=None),
+        err,
+    )
+    return True
+
+
 async def async_read_live_electric_status(
     client: LexusAUBaseClient, previous: LexusAUSnapshot
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
     """Read the old ID first and make at most one background POST per cooldown."""
     state = _state(client, previous.vehicle.vin)
-    baseline = _best_full_sample(previous)
-    if baseline is not None and (state.acquired_at is None or baseline[0] > state.acquired_at):
-        state.remember(baseline[1], baseline[0])
-
+    _remember_full_samples(state, previous)
+    samples: list[dict[str, Any]] = []
     request_no = getattr(client, "_realtime_status_request_no", None)
     if request_no is not None:
         try:
             response = await _read(client, request_no)
-        except LexusAURequestError as err:
-            if err.status_code not in (404, 410):
+        except _UnusableRequestID as err:
+            LOGGER.debug("Discarded unusable cached realtime EV request: %s", err)
+        except (LexusAUAuthError, LexusAUProtocolError):
+            raise
+        except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
+            if not _can_retain_readings(state, err, "cached ID read"):
                 raise
-            LOGGER.debug("Realtime EV request ID is no longer available: HTTP %s", err.status_code)
+            # A transport failure or rate limit is not evidence the ID expired.
+            return samples
         else:
             if response is not None:
                 acquired_at = _acquisition(response)
                 if acquired_at is None:
-                    if state.acquired_at is None:
-                        return response
-                    LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
-                    return None
-                if state.acquired_at is None or acquired_at > state.acquired_at:
-                    return response
+                    if not state.acquired_at:
+                        samples.append(response)
+                    else:
+                        LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
+                    return samples
+                samples.append(response)
+                values = _sample_values(response)
+                if any(name in _CHARGE_PROGRESS_FIELDS and state.is_newer(name, acquired_at) for name in values):
+                    return samples
 
     now = monotonic()
     if state.last_post is not None and now - state.last_post < EV_REQUEST_COOLDOWN_SECONDS:
-        return None
+        return samples
     # Count attempts, not just successful POSTs, and do not invoke the client's
     # explicit refresh retry loop. A pending ID is checked on the next poll.
     state.last_post = now
     LOGGER.debug("Requesting a new realtime EV ID after stale, pending, or missing status")
     try:
-        return await _renew(client)
+        replacement = await _renew(client)
+    except _UnusableRequestID as err:
+        if not state.values:
+            raise
+        LOGGER.debug("Replacement EV request was unusable; retaining accepted readings: %s", err)
     except (LexusAUAuthError, LexusAUProtocolError):
         raise
     except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
-        if not state.values or (isinstance(err, LexusAURequestError) and not err.is_transient):
+        if not _can_retain_readings(state, err, "renewal"):
             raise
-        LOGGER.debug("Realtime EV renewal failed; retaining readings acquired at %s: %s", state.acquired_at, err)
-        return None
+    else:
+        if replacement is not None:
+            samples.append(replacement)
+    return samples
 
 
 def accept_live_electric_status(
-    client: LexusAUBaseClient, previous: LexusAUSnapshot, payload: dict[str, Any] | None
+    client: LexusAUBaseClient, previous: LexusAUSnapshot, samples: list[dict[str, Any]]
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Commit a fresh sample once the focused endpoint reads have succeeded."""
+    """Commit fresh fields once the focused endpoint reads have succeeded."""
     state = _state(client, previous.vehicle.vin)
-    if payload is not None:
+    accepted = None
+    # When both IDs supply a field, process the newer sample first. An older
+    # partial sample can still supply fields the newer sample did not include.
+    timestamped = []
+    for payload in samples:
         acquired_at = _acquisition(payload)
-        if acquired_at is not None and (state.acquired_at is None or acquired_at > state.acquired_at):
-            state.remember(payload, acquired_at)
-        elif state.acquired_at is not None:
-            LOGGER.debug("Ignoring unconfirmed realtime EV acquisition %s (last accepted %s)", acquired_at, state.acquired_at)
-            payload = None
-    return payload, state.values
+        if acquired_at is not None:
+            timestamped.append((acquired_at, payload))
+        elif not state.acquired_at:
+            accepted = payload
+    for acquired_at, payload in sorted(timestamped, key=lambda sample: sample[0], reverse=True):
+        if state.remember(_sample_values(payload), acquired_at):
+            if accepted is None or _acquisition(accepted) is None:
+                accepted = payload
+        else:
+            LOGGER.debug("Ignoring realtime EV sample with no newer fields (acquisition %s)", acquired_at)
+    return accepted, state.values
