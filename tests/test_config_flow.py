@@ -255,11 +255,11 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
         channel_field = next(field for field in form["data_schema"] if field == "otp_channel")
         self.assertEqual(channel_field.default, "phone")
 
-        result = await flow.async_step_otp_channel({"otp_channel": "phone", "otp_action": "continue"})
+        result = await flow.async_step_otp_channel({"otp_channel": "email", "otp_action": "continue"})
 
         self.assertEqual(result["step_id"], "otp")
-        self.assertEqual(flow._pending_data["otp_channel"], "phone")
-        client.async_select_otp_channel.assert_awaited_once_with("phone")
+        self.assertEqual(flow._pending_data["otp_channel"], "email")
+        client.async_select_otp_channel.assert_awaited_once_with("email")
 
     async def test_otp_can_restart_authentication_for_a_new_challenge(self) -> None:
         flow, _ = self.create_flow()
