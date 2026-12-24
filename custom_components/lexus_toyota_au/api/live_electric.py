@@ -66,6 +66,7 @@ class _ElectricPollState:
     provisional: dict[str, Any] = field(default_factory=dict)
     provisional_charging_until: float | None = None
     provisional_stop_observed: bool = False
+    retired_graphql_eta_at: datetime | None = None
 
     def is_newer(self, name: str, acquired_at: datetime) -> bool:
         previous = self.acquired_at.get(name)
@@ -98,6 +99,13 @@ class _ElectricPollState:
         self.values.update(updates)
         self.acquired_at.update(dict.fromkeys(updates, acquired_at))
         return bool(updates)
+
+    def filter_graphql_values(self, acquired_at: datetime, values: dict[str, Any]) -> dict[str, Any]:
+        """Exclude retired GraphQL ETAs without blocking other sources or fields."""
+        cutoff = self.retired_graphql_eta_at
+        if cutoff is not None and acquired_at <= cutoff and _ETA in values:
+            return {name: value for name, value in values.items() if name != _ETA}
+        return values
 
     def remember_published_fallback(self, status: LexusAUStatus) -> None:
         """Keep previously published values, without certifying their freshness."""
@@ -197,14 +205,17 @@ def _electric_full_samples(snapshot: LexusAUSnapshot) -> list[tuple[datetime, di
 def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
     """Merge by field and source time; prefer the dedicated endpoint on ties."""
     samples = _electric_full_samples(snapshot)
-    samples.extend(_graphql_samples(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY)))
+    samples.extend(
+        (acquired_at, state.filter_graphql_values(acquired_at, values))
+        for acquired_at, values in _graphql_samples(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY))
+    )
     for acquired_at, values in sorted(samples, key=lambda sample: sample[0]):
         state.remember(values, acquired_at)
 
 
 def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     """Allow verified EV updates, preserving already-published fallback values."""
-    if not state.acquired_at:
+    if not state.acquired_at and state.retired_graphql_eta_at is None:
         return {}
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
     eta_time = state.acquired_at.get(_ETA)
@@ -434,6 +445,7 @@ def _observe_focused_plugs(
     state: _ElectricPollState,
     observations: list[tuple[int, int]],
     ordered_etas: list[tuple[int, datetime, Any]],
+    graphql_eta: tuple[int, datetime] | None,
 ) -> None:
     """Apply provisional session evidence in response order, not acquisition order."""
     last_stop = max((index for index, plug in observations if plug in _STOPPED_PLUG_STATES), default=-1)
@@ -448,11 +460,16 @@ def _observe_focused_plugs(
             and not state.provisional_stop_observed
             and monotonic() >= deadline
         ):
-            # Retire pre-stop ETA samples with the previous session, retaining
-            # their watermarks. A newer ETA after the stop can still merge.
+            # Retire pre-stop ETA samples. A discarded GraphQL timestamp must
+            # not block an equal or earlier realtime ETA from after the stop.
             for eta_index, acquired_at, eta in ordered_etas:
                 if eta_index < index:
                     state.remember({_ETA: eta}, acquired_at)
+            if graphql_eta is not None and graphql_eta[0] < index:
+                acquired_at = graphql_eta[1]
+                cutoff = state.retired_graphql_eta_at
+                if cutoff is None or acquired_at > cutoff:
+                    state.retired_graphql_eta_at = acquired_at
         state.observe_plug_fallback(plug)
 
 
@@ -470,6 +487,7 @@ def accept_live_electric_status(
     untimestamped = None
     observed_plugs: list[tuple[int, int]] = []
     ordered_etas: list[tuple[int, datetime, Any]] = []
+    graphql_eta: tuple[int, datetime] | None = None
     timestamped: list[tuple[datetime, dict[str, Any], dict[str, Any] | None]] = []
     for index, payload in enumerate(samples):
         # Odd slots are realtime samples; even slots are the gaps between them.
@@ -488,7 +506,7 @@ def accept_live_electric_status(
     for acquired_at, values in _graphql_samples(graphql):
         timestamped.append((acquired_at, values, None))
         if graphql_after_samples is not None and _ETA in values:
-            ordered_etas.append((2 * graphql_after_samples, acquired_at, values[_ETA]))
+            graphql_eta = (2 * graphql_after_samples, acquired_at)
     if (
         observed_plugs
         and "plug_status" not in state.acquired_at
@@ -497,8 +515,10 @@ def accept_live_electric_status(
     ):
         # A single raw observation without an overlay is still handled after
         # merging the focused snapshot.
-        _observe_focused_plugs(state, observed_plugs, ordered_etas)
+        _observe_focused_plugs(state, observed_plugs, ordered_etas, graphql_eta)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
+        if payload is None:
+            values = state.filter_graphql_values(acquired_at, values)
         if state.remember(values, acquired_at):
             if payload is not None:
                 accepted = payload
