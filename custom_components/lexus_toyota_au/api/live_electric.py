@@ -121,10 +121,7 @@ class _ElectricPollState:
         stopped = self.provisional_stop_observed
         self.provisional_stop_observed = False
         now = monotonic()
-        if deadline is None:
-            if self.acquired_at and self.provisional.get("plug_status") != 40:
-                return
-        elif not stopped or now < deadline:
+        if deadline is not None and (not stopped or now < deadline):
             return
         self.provisional["plug_status"] = 40
         self.provisional_charging_until = now + _PROVISIONAL_CHARGING_SECONDS
@@ -204,20 +201,23 @@ def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     if not state.acquired_at:
         return {}
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
-    if (
-        values["plug_status"] == 40
-        and "plug_status" not in state.acquired_at
-        and state.provisional_charging_until is not None
-        and monotonic() >= state.provisional_charging_until
-    ):
-        values["plug_status"] = None
-        values[_ETA] = None
     eta_time = state.acquired_at.get(_ETA)
     if values["plug_status"] == 45 or (
         state.charging_started_at is not None and (eta_time is None or eta_time < state.charging_started_at)
     ):
         values[_ETA] = None
     return values
+
+
+def expire_provisional_charging(client: LexusAUBaseClient, snapshot: LexusAUSnapshot) -> LexusAUSnapshot:
+    """Apply the charging deadline even before any EV field is verified."""
+    if not snapshot.vehicle.supports_ev_data or snapshot.status.plug_status != 40:
+        return snapshot
+    state = _state(client, snapshot.vehicle.vin)
+    deadline = state.provisional_charging_until
+    if "plug_status" not in state.acquired_at and deadline is not None and monotonic() >= deadline:
+        return replace(snapshot, status=replace(snapshot.status, plug_status=None, remaining_charge_time_minutes=None))
+    return snapshot
 
 
 def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUSnapshot) -> LexusAUSnapshot:
@@ -230,11 +230,9 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     values = _published_values(state)
     if not values and snapshot.status.plug_status == 45:
         values[_ETA] = None
-    if not values:
-        state.remember_published_fallback(snapshot.status)
-        return snapshot
     # Leave the original electric payload intact for the charge-schedule calendar.
-    result = replace(snapshot, status=replace(snapshot.status, **values))
+    result = replace(snapshot, status=replace(snapshot.status, **values)) if values else snapshot
+    result = expire_provisional_charging(client, result)
     state.remember_published_fallback(result.status)
     return result
 

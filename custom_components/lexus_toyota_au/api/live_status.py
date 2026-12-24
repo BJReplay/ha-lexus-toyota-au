@@ -9,7 +9,12 @@ from typing import Any
 
 from .client import LexusAUBaseClient, _merge_payload_sections
 from .const import REMOTE_ENGINE_STATUS_PATH
-from .live_electric import CHARGING_FIELDS, accept_live_electric_status, async_read_live_electric_status
+from .live_electric import (
+    CHARGING_FIELDS,
+    accept_live_electric_status,
+    async_read_live_electric_status,
+    expire_provisional_charging,
+)
 from .models import LexusAUSnapshot, LexusAUStatus
 
 _DRIVING_FIELDS = (
@@ -97,7 +102,8 @@ async def async_get_live_snapshot(
     if "plug_status" in allowed_fields and updates.get("plug_status", previous.status.plug_status) == 45:
         updates["remaining_charge_time_minutes"] = None
 
-    return replace(previous, status=replace(previous.status, **updates))
+    updated = replace(previous, status=replace(previous.status, **updates))
+    return expire_provisional_charging(client, updated)
 
 
 def _available_fields(status: LexusAUStatus, fields: tuple[str, ...]) -> dict[str, Any]:
