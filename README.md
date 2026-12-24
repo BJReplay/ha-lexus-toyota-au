@@ -14,6 +14,7 @@
 ![Cloud polling](https://img.shields.io/badge/IoT%20Class-cloud_polling-1f6feb?style=for-the-badge)
 [![GitHub Release](https://img.shields.io/github/v/release/BJReplay/ha-lexus-toyota-au?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
 [![hacs_downloads](https://img.shields.io/github/downloads/BJReplay/ha-lexus-toyota-au/latest/total?style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
+[![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FBJReplay%2Fha-lexus-toyota-au%2Frefs%2Fheads%2Fmain%2F.github%2Fbadges%2Fmax-downloads.json&style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
 [![GitHub License](https://img.shields.io/github/license/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au?tab=Apache-2.0-1-ov-file)
 [![GitHub commit activity](https://img.shields.io/github/commit-activity/y/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=0A84FF)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
 [![Maintenance](https://img.shields.io/maintenance/yes/2026?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
