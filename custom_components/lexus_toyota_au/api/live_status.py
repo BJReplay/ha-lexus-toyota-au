@@ -56,16 +56,29 @@ async def async_get_live_snapshot(
     """Fetch only active-state endpoints and merge them into the last snapshot."""
     calls: list[Any] = []
     names: list[str] = []
+    realtime_sample_count = 0
+    graphql_after_samples: int | None = None
+
+    def note_realtime_sample() -> None:
+        nonlocal realtime_sample_count
+        realtime_sample_count += 1
+
+    async def fetch_graphql_telemetry() -> dict[str, Any] | None:
+        nonlocal graphql_after_samples
+        response = await client._toyota_graphql_telemetry()
+        graphql_after_samples = realtime_sample_count
+        return response
+
     if previous.vehicle.supports_ev_data:
         names.append("electric")
-        calls.append(async_read_live_electric_status(client, previous))
+        calls.append(async_read_live_electric_status(client, previous, on_sample=note_realtime_sample))
     if engine_running:
         names.extend(("telemetry", "engine", "graphql_telemetry"))
         calls.extend(
             (
                 client._async_fetch_telemetry(),
                 client._async_api_request("GET", REMOTE_ENGINE_STATUS_PATH, profile="route"),
-                client._toyota_graphql_telemetry(),
+                fetch_graphql_telemetry(),
             )
         )
 
@@ -77,7 +90,11 @@ async def async_get_live_snapshot(
     electric_values: dict[str, Any] = {}
     if previous.vehicle.supports_ev_data:
         electric_payload, electric_values = accept_live_electric_status(
-            client, previous, payloads["electric"], graphql=graphql_telemetry_payload
+            client,
+            previous,
+            payloads["electric"],
+            graphql=graphql_telemetry_payload,
+            graphql_after_samples=graphql_after_samples,
         )
 
     merged_payload: dict[str, Any] = {"payload": {}}

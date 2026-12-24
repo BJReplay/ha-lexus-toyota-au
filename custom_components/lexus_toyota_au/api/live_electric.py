@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from time import monotonic
@@ -345,7 +346,10 @@ def _record_charge_progress(state: _ElectricPollState, values: dict[str, Any], a
 
 
 async def async_read_live_electric_status(
-    client: LexusAUBaseClient, previous: LexusAUSnapshot
+    client: LexusAUBaseClient,
+    previous: LexusAUSnapshot,
+    *,
+    on_sample: Callable[[], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Read the old ID first and make at most one background POST per cooldown."""
     state = _state(client, previous.vehicle.vin)
@@ -370,6 +374,8 @@ async def async_read_live_electric_status(
             if response is not None:
                 acquired_at = _acquisition(response)
                 samples.append(response)
+                if on_sample is not None:
+                    on_sample()
                 if acquired_at is None:
                     now = monotonic()
                     invalid = state.invalid_acquisition_since
@@ -416,6 +422,8 @@ async def async_read_live_electric_status(
         _track_request(state, client._realtime_status_request_no, previous)
         if replacement is not None:
             samples.append(replacement)
+            if on_sample is not None:
+                on_sample()
             acquired_at = _acquisition(replacement)
             if acquired_at is not None:
                 _record_charge_progress(state, _sample_values(replacement), acquired_at)
@@ -425,9 +433,9 @@ async def async_read_live_electric_status(
 def _observe_focused_plugs(
     state: _ElectricPollState,
     observations: list[tuple[int, int]],
-    realtime_etas: list[tuple[int, datetime, Any]],
+    ordered_etas: list[tuple[int, datetime, Any]],
 ) -> None:
-    """Apply provisional session evidence in GET order, not acquisition order."""
+    """Apply provisional session evidence in response order, not acquisition order."""
     last_stop = max((index for index, plug in observations if plug in _STOPPED_PLUG_STATES), default=-1)
     for index, plug in observations:
         if plug == 40 and index < last_stop:
@@ -441,9 +449,8 @@ def _observe_focused_plugs(
             and monotonic() >= deadline
         ):
             # Retire pre-stop ETA samples with the previous session, retaining
-            # their watermarks. The normal merge can still accept a newer ETA
-            # from a GET after the stop.
-            for eta_index, acquired_at, eta in realtime_etas:
+            # their watermarks. A newer ETA after the stop can still merge.
+            for eta_index, acquired_at, eta in ordered_etas:
                 if eta_index < index:
                     state.remember({_ETA: eta}, acquired_at)
         state.observe_plug_fallback(plug)
@@ -455,27 +462,33 @@ def accept_live_electric_status(
     samples: list[dict[str, Any]],
     *,
     graphql: dict[str, Any] | None = None,
+    graphql_after_samples: int | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Commit fresh fields once the focused endpoint reads have succeeded."""
     state = _state(client, previous.vehicle.vin)
     accepted = None
     untimestamped = None
     observed_plugs: list[tuple[int, int]] = []
-    realtime_etas: list[tuple[int, datetime, Any]] = []
+    ordered_etas: list[tuple[int, datetime, Any]] = []
     timestamped: list[tuple[datetime, dict[str, Any], dict[str, Any] | None]] = []
     for index, payload in enumerate(samples):
+        # Odd slots are realtime samples; even slots are the gaps between them.
+        position = 2 * index + 1
         acquired_at = _acquisition(payload)
         if acquired_at is not None:
             values = _sample_values(payload)
             timestamped.append((acquired_at, values, payload))
             if _ETA in values:
-                realtime_etas.append((index, acquired_at, values[_ETA]))
+                ordered_etas.append((position, acquired_at, values[_ETA]))
         else:
             untimestamped = payload
             plug = LexusAUStatus.from_payload(payload).plug_status
             if plug is not None:
-                observed_plugs.append((index, plug))
-    timestamped.extend((acquired_at, values, None) for acquired_at, values in _graphql_samples(graphql))
+                observed_plugs.append((position, plug))
+    for acquired_at, values in _graphql_samples(graphql):
+        timestamped.append((acquired_at, values, None))
+        if graphql_after_samples is not None and _ETA in values:
+            ordered_etas.append((2 * graphql_after_samples, acquired_at, values[_ETA]))
     if (
         observed_plugs
         and "plug_status" not in state.acquired_at
@@ -484,7 +497,7 @@ def accept_live_electric_status(
     ):
         # A single raw observation without an overlay is still handled after
         # merging the focused snapshot.
-        _observe_focused_plugs(state, observed_plugs, realtime_etas)
+        _observe_focused_plugs(state, observed_plugs, ordered_etas)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
         if state.remember(values, acquired_at):
             if payload is not None:
