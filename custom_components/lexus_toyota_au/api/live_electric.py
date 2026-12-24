@@ -67,14 +67,18 @@ class _ElectricPollState:
     provisional_charging_until: float | None = None
     provisional_stop_observed: bool = False
     retired_graphql_eta_at: datetime | None = None
+    eta_from_graphql: bool = False
 
     def is_newer(self, name: str, acquired_at: datetime) -> bool:
         previous = self.acquired_at.get(name)
         return previous is None or acquired_at > previous
 
-    def remember(self, values: dict[str, Any], acquired_at: datetime) -> bool:
+    def remember(self, values: dict[str, Any], acquired_at: datetime, *, graphql: bool = False) -> bool:
         """Advance only the fields actually supplied by this sample."""
         updates = {name: value for name, value in values.items() if self.is_newer(name, acquired_at)}
+        cutoff = self.retired_graphql_eta_at
+        if graphql and cutoff is not None and acquired_at <= cutoff:
+            updates.pop(_ETA, None)
         plug = updates.get("plug_status")
         if plug == 40:
             self.charging_observations.append(acquired_at)
@@ -96,16 +100,17 @@ class _ElectricPollState:
                 )
             if plug == 45 and self.is_newer(_ETA, acquired_at):
                 updates[_ETA] = None
+        if _ETA in updates:
+            self.eta_from_graphql = graphql and updates[_ETA] is not None
         self.values.update(updates)
         self.acquired_at.update(dict.fromkeys(updates, acquired_at))
         return bool(updates)
 
-    def filter_graphql_values(self, acquired_at: datetime, values: dict[str, Any]) -> dict[str, Any]:
-        """Exclude retired GraphQL ETAs without blocking other sources or fields."""
+    def retire_graphql_eta(self, acquired_at: datetime) -> None:
+        """Keep the GraphQL replay cutoff independent of the active ETA."""
         cutoff = self.retired_graphql_eta_at
-        if cutoff is not None and acquired_at <= cutoff and _ETA in values:
-            return {name: value for name, value in values.items() if name != _ETA}
-        return values
+        if cutoff is None or acquired_at > cutoff:
+            self.retired_graphql_eta_at = acquired_at
 
     def remember_published_fallback(self, status: LexusAUStatus) -> None:
         """Keep previously published values, without certifying their freshness."""
@@ -125,7 +130,11 @@ class _ElectricPollState:
             if deadline is not None and not self.provisional_stop_observed and monotonic() >= deadline:
                 self.provisional_stop_observed = True
                 self.provisional.pop(_ETA, None)
-                if _ETA in self.acquired_at:
+                if self.eta_from_graphql:
+                    self.retire_graphql_eta(self.acquired_at.pop(_ETA))
+                    self.values.pop(_ETA, None)
+                    self.eta_from_graphql = False
+                elif _ETA in self.acquired_at:
                     self.values[_ETA] = None  # Keep its watermark to reject replays.
             return
         if plug != 40:
@@ -204,19 +213,20 @@ def _electric_full_samples(snapshot: LexusAUSnapshot) -> list[tuple[datetime, di
 
 def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
     """Merge by field and source time; prefer the dedicated endpoint on ties."""
-    samples = _electric_full_samples(snapshot)
+    samples = [(acquired_at, values, False) for acquired_at, values in _electric_full_samples(snapshot)]
     samples.extend(
-        (acquired_at, state.filter_graphql_values(acquired_at, values))
+        (acquired_at, values, True)
         for acquired_at, values in _graphql_samples(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY))
     )
-    for acquired_at, values in sorted(samples, key=lambda sample: sample[0]):
-        state.remember(values, acquired_at)
+    for acquired_at, values, graphql in sorted(samples, key=lambda sample: sample[0]):
+        state.remember(values, acquired_at, graphql=graphql)
 
 
 def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     """Allow verified EV updates, preserving already-published fallback values."""
-    if not state.acquired_at and state.retired_graphql_eta_at is None:
-        return {}
+    if not state.acquired_at:
+        # An ETA replay cutoff is not a verified baseline for other fields.
+        return {_ETA: None} if state.retired_graphql_eta_at is not None else {}
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
     eta_time = state.acquired_at.get(_ETA)
     if values["plug_status"] == 45 or (
@@ -466,10 +476,7 @@ def _observe_focused_plugs(
                 if eta_index < index:
                     state.remember({_ETA: eta}, acquired_at)
             if graphql_eta is not None and graphql_eta[0] < index:
-                acquired_at = graphql_eta[1]
-                cutoff = state.retired_graphql_eta_at
-                if cutoff is None or acquired_at > cutoff:
-                    state.retired_graphql_eta_at = acquired_at
+                state.retire_graphql_eta(graphql_eta[1])
         state.observe_plug_fallback(plug)
 
 
@@ -517,9 +524,7 @@ def accept_live_electric_status(
         # merging the focused snapshot.
         _observe_focused_plugs(state, observed_plugs, ordered_etas, graphql_eta)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
-        if payload is None:
-            values = state.filter_graphql_values(acquired_at, values)
-        if state.remember(values, acquired_at):
+        if state.remember(values, acquired_at, graphql=payload is None):
             if payload is not None:
                 accepted = payload
         else:
