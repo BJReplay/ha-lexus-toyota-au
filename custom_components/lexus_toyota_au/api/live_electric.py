@@ -67,8 +67,20 @@ class _ElectricPollState:
         plug = updates.get("plug_status")
         if plug == 40 and self.values.get("plug_status", self.provisional.get("plug_status")) != 40:
             self.charging_started_at = acquired_at
-        if plug == 45 and self.is_newer(_ETA, acquired_at):
-            updates[_ETA] = None
+        if values.get("plug_status") == 45:
+            latest_plug = self.acquired_at.get("plug_status")
+            if (
+                self.values.get("plug_status") == 40
+                and latest_plug is not None
+                and acquired_at < latest_plug
+                and (self.charging_started_at is None or self.charging_started_at < acquired_at)
+            ):
+                # A late completion proves a restart occurred. Use the known
+                # charging observation as a conservative ETA cutoff without
+                # rolling the published plug state back to complete.
+                self.charging_started_at = latest_plug
+            if plug == 45 and self.is_newer(_ETA, acquired_at):
+                updates[_ETA] = None
         self.values.update(updates)
         self.acquired_at.update(dict.fromkeys(updates, acquired_at))
         return bool(updates)
@@ -168,6 +180,10 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
+    if not state.acquired_at and snapshot.status.plug_status == 40:
+        # Let an otherwise partial first snapshot enter focused charging mode.
+        # Do not admit other untimestamped fields or replace a verified plug state.
+        state.provisional.setdefault("plug_status", 40)
     _remember_full_samples(state, snapshot)
     values = _published_values(state)
     if not values and snapshot.status.plug_status == 45:
@@ -258,7 +274,8 @@ def _record_charge_progress(state: _ElectricPollState, values: dict[str, Any], a
             state.request_acquired_at[name] = acquired_at
             state.request_stale_since.pop(name, None)
             progressed = True
-        elif prior is not None or name in state.values or name in state.provisional:
+        elif prior is not None:
+            # Only expect fields this ID has supplied, not fields from another source.
             state.request_stale_since.setdefault(name, now)
     stalled = any(now - since >= EV_REQUEST_COOLDOWN_SECONDS for since in state.request_stale_since.values())
     return progressed and not stalled
