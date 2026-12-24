@@ -106,7 +106,7 @@ class _ElectricPollState:
             })
 
     def observe_full_plug_fallback(self, plug: int | None) -> None:
-        """Allow one bounded window per observed provisional charge session."""
+        """Record a full poll's plug state as provisional session evidence."""
         if "plug_status" in self.acquired_at:
             return
         deadline = self.provisional_charging_until
@@ -115,9 +115,14 @@ class _ElectricPollState:
             # has expired. Do not carry an in-window stop past the deadline.
             if deadline is not None and monotonic() >= deadline:
                 self.provisional_stop_observed = True
+        elif plug == 40:
+            self.observe_provisional_charging()
+
+    def observe_provisional_charging(self) -> None:
+        """Allow one bounded window per observed provisional charge session."""
+        if "plug_status" in self.acquired_at:
             return
-        if plug != 40:
-            return
+        deadline = self.provisional_charging_until
         stopped = self.provisional_stop_observed
         self.provisional_stop_observed = False
         now = monotonic()
@@ -209,14 +214,24 @@ def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     return values
 
 
-def expire_provisional_charging(client: LexusAUBaseClient, snapshot: LexusAUSnapshot) -> LexusAUSnapshot:
-    """Apply the charging deadline even before any EV field is verified."""
-    if not snapshot.vehicle.supports_ev_data or snapshot.status.plug_status != 40:
+def expire_provisional_charging(
+    client: LexusAUBaseClient, snapshot: LexusAUSnapshot, *, observed_charging: bool = False
+) -> LexusAUSnapshot:
+    """Bound provisional charging and suppress its expired untimestamped ETA."""
+    if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
+    if "plug_status" in state.acquired_at:
+        return snapshot
+    if observed_charging and snapshot.status.plug_status == 40:
+        state.observe_provisional_charging()
     deadline = state.provisional_charging_until
-    if "plug_status" not in state.acquired_at and deadline is not None and monotonic() >= deadline:
+    if deadline is None or monotonic() < deadline:
+        return snapshot
+    if snapshot.status.plug_status == 40:
         return replace(snapshot, status=replace(snapshot.status, plug_status=None, remaining_charge_time_minutes=None))
+    if snapshot.status.remaining_charge_time_minutes is not None and _ETA not in state.acquired_at:
+        return replace(snapshot, status=replace(snapshot.status, remaining_charge_time_minutes=None))
     return snapshot
 
 
