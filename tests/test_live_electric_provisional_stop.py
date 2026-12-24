@@ -136,3 +136,34 @@ class LiveElectricProvisionalStopTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.status.battery_level, 60)
         self.assertEqual(state.acquired_at["plug_status"], datetime.fromisoformat(fixtures._T2))
         self.assertFalse(state.provisional_stop_observed)
+
+    async def test_full_poll_without_plug_does_not_restore_charging_after_focused_stop(self):
+        for replacement in (False, True):
+            with self.subTest(replacement=replacement):
+                resumed = self.rearm()
+                state = _electric._state(self.client, resumed.vehicle.vin)
+                deadline = state.provisional_charging_until
+                self.clock.return_value += 1
+                if replacement:
+                    stopped = await self.focused_replacement(
+                        resumed, _partial(None, charge={"chargeRemainingAmount": 65}),
+                    )
+                    self.assertEqual(stopped.status.plug_status, 12)
+                    self.assertEqual(stopped.status.battery_level, 65)
+                else:
+                    self.client._async_api_request = AsyncMock(
+                        return_value=_partial(None, charge={"plugStatus": 45}),
+                    )
+                    stopped = await _live.async_get_live_snapshot(
+                        self.client, resumed, charging=True, engine_running=False,
+                    )
+                    self.assertEqual(stopped.status.plug_status, 45)
+
+                self.clock.return_value += 1
+                partial = self.full(_partial(None, charge={"chargeRemainingAmount": 66}))
+                self.assertIsNone(partial.status.plug_status)
+                self.assertEqual(partial.status.battery_level, 66)
+                self.assertIsNone(partial.status.remaining_charge_time_minutes)
+                self.assertEqual(state.provisional_charging_until, deadline)
+                self.assertFalse(state.provisional_stop_observed)
+                self.assertNotIn("plug_status", state.acquired_at)
