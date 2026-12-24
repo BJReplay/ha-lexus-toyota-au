@@ -9,9 +9,11 @@ from time import monotonic
 from typing import Any
 from urllib.parse import urlencode
 
+import httpx2 as httpx  # type: ignore
+
 from .client import LexusAUBaseClient, _negative_electric_status_fields, _payload_section
 from .const import ELECTRIC_REALTIME_STATUS_PATH, ELECTRIC_STATUS_PATH
-from .exceptions import LexusAUProtocolError, LexusAURequestError
+from .exceptions import LexusAUAuthError, LexusAUProtocolError, LexusAURequestError
 from .models import LexusAUSnapshot, LexusAUStatus
 
 LOGGER = logging.getLogger(__name__)
@@ -108,6 +110,15 @@ async def _read(client: LexusAUBaseClient, request_no: str) -> dict[str, Any] | 
     return response
 
 
+async def _renew(client: LexusAUBaseClient) -> dict[str, Any] | None:
+    acknowledgement = await client._async_api_request("POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime")
+    request_no = _payload_section(acknowledgement).get("appRequestNo")
+    if not isinstance(request_no, str) or not request_no:
+        raise LexusAUProtocolError("EV realtime status request returned no appRequestNo")
+    client._realtime_status_request_no = request_no
+    return await _read(client, request_no)
+
+
 async def async_read_live_electric_status(
     client: LexusAUBaseClient, previous: LexusAUSnapshot
 ) -> dict[str, Any] | None:
@@ -129,7 +140,10 @@ async def async_read_live_electric_status(
             if response is not None:
                 acquired_at = _acquisition(response)
                 if acquired_at is None:
-                    return response if state.acquired_at is None else None
+                    if state.acquired_at is None:
+                        return response
+                    LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
+                    return None
                 if state.acquired_at is None or acquired_at > state.acquired_at:
                     return response
 
@@ -140,12 +154,15 @@ async def async_read_live_electric_status(
     # explicit refresh retry loop. A pending ID is checked on the next poll.
     state.last_post = now
     LOGGER.debug("Requesting a new realtime EV ID after stale, pending, or missing status")
-    acknowledgement = await client._async_api_request("POST", ELECTRIC_REALTIME_STATUS_PATH, profile="realtime")
-    request_no = _payload_section(acknowledgement).get("appRequestNo")
-    if not isinstance(request_no, str) or not request_no:
-        raise LexusAUProtocolError("EV realtime status request returned no appRequestNo")
-    client._realtime_status_request_no = request_no
-    return await _read(client, request_no)
+    try:
+        return await _renew(client)
+    except (LexusAUAuthError, LexusAUProtocolError):
+        raise
+    except (LexusAURequestError, httpx.HTTPError, TimeoutError) as err:
+        if not state.values or (isinstance(err, LexusAURequestError) and not err.is_transient):
+            raise
+        LOGGER.debug("Realtime EV renewal failed; retaining readings acquired at %s: %s", state.acquired_at, err)
+        return None
 
 
 def accept_live_electric_status(
@@ -158,5 +175,6 @@ def accept_live_electric_status(
         if acquired_at is not None and (state.acquired_at is None or acquired_at > state.acquired_at):
             state.remember(payload, acquired_at)
         elif state.acquired_at is not None:
+            LOGGER.debug("Ignoring unconfirmed realtime EV acquisition %s (last accepted %s)", acquired_at, state.acquired_at)
             payload = None
     return payload, state.values

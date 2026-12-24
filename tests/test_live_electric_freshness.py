@@ -1,12 +1,13 @@
 """Regression tests for automatic EV request budget and snapshot freshness."""
 
+import importlib
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
 from test_live_status import _live, _snapshot
 
-_electric = __import__("custom_components.lexus_toyota_au.api.live_electric", fromlist=["live_electric"])
+_electric = importlib.import_module("custom_components.lexus_toyota_au.api.live_electric")
 _POST = ("POST", "/oneapi/v2/electric/realtime-status")
 _GET_OLD = ("GET", "/oneapi/v3/electric/status?realtime-status=old")
 _GET_NEW = ("GET", "/oneapi/v3/electric/status?realtime-status=new")
@@ -41,11 +42,18 @@ class LiveElectricFreshnessTests(IsolatedAsyncioTestCase):
         self.client._realtime_status_request_no = "old"
         self.clock = self.enterContext(patch.object(_electric, "monotonic", return_value=0))
 
-    async def poll(self, previous=None):
-        return await _live.async_get_live_snapshot(self.client, previous or self.previous, charging=True, engine_running=False)
+    async def poll(self, previous=None, *, engine_running=False):
+        return await _live.async_get_live_snapshot(
+            self.client, previous or self.previous, charging=True, engine_running=engine_running
+        )
 
     def request_sequence(self):
         return [call.args for call in self.client._async_api_request.await_args_list]
+
+    def assert_previous_ev_values(self, snapshot):
+        self.assertEqual(snapshot.status.battery_level, 64)
+        self.assertEqual(snapshot.status.ev_range, 57.2)
+        self.assertEqual(snapshot.status.plug_status, 40)
 
     async def test_newer_acquisition_reuses_existing_id(self):
         self.client._async_api_request = AsyncMock(return_value=_response(_T1, 65, 58.0))
@@ -88,24 +96,86 @@ class LiveElectricFreshnessTests(IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.battery_level, 65)
         self.assertEqual(self.request_sequence(), [_GET_OLD, _POST, _GET_NEW, _GET_NEW])
 
-    async def test_failed_post_consumes_the_cooldown(self):
+    async def test_rate_limited_post_keeps_ev_values_and_consumes_cooldown(self):
         self.client._async_api_request = AsyncMock(side_effect=[
             self.sample, _electric.LexusAURequestError("rate limit", status_code=429), self.sample,
         ])
-        with self.assertRaises(_electric.LexusAURequestError):
-            await self.poll()
+        with self.assertLogs(_electric.LOGGER, level="DEBUG") as logs:
+            updated = await self.poll()
+        self.assertTrue(any("renewal failed; retaining readings" in line for line in logs.output))
+        self.assert_previous_ev_values(updated)
         self.clock.return_value = 60
-        updated = await self.poll()
-        self.assertEqual(updated.status.battery_level, 64)
+        updated = await self.poll(updated)
+        self.assert_previous_ev_values(updated)
         self.assertEqual(self.request_sequence(), [_GET_OLD, _POST, _GET_OLD])
+
+    async def test_timeout_reading_new_id_does_not_discard_successful_telemetry(self):
+        async def request(method, path, **kwargs):
+            if (method, path) == _GET_OLD:
+                return self.sample
+            if (method, path) == _POST:
+                return _ACK
+            if (method, path) == _GET_NEW:
+                raise TimeoutError("replacement read timed out")
+            self.assertEqual(path, "/v1/remote/route/engine-status")
+            return {"payload": {"vin": "TESTVIN", "status": "0"}}
+
+        self.client._async_api_request = AsyncMock(side_effect=request)
+        self.client._async_fetch_telemetry = AsyncMock(return_value={"payload": {"odometer": {"value": 11611, "unit": "km"}}})
+        self.client._toyota_graphql_telemetry = AsyncMock(return_value=None)
+        updated = await self.poll(engine_running=True)
+        self.assert_previous_ev_values(updated)
+        self.assertEqual(updated.status.odometer, 11611)
+        self.assertIs(updated.status.engine_running, False)
+        self.assertEqual(self.client._realtime_status_request_no, "new")
+
+    async def test_auth_and_permission_errors_are_not_hidden_by_cache(self):
+        for failure in (
+            _electric.LexusAUAuthError("expired credentials"),
+            _electric.LexusAURequestError("forbidden", status_code=403),
+        ):
+            with self.subTest(failure=failure):
+                self.client = object.__new__(_live.LexusAUBaseClient)
+                self.client._realtime_status_request_no = "old"
+                self.client._async_api_request = AsyncMock(side_effect=[self.sample, failure])
+                with self.assertRaises(type(failure)) as raised:
+                    await self.poll()
+                self.assertIs(raised.exception, failure)
+
+    async def test_transient_failure_without_accepted_ev_values_is_not_hidden(self):
+        previous = _snapshot(ev_vehicle=True, plug_status=40)
+        self.client._realtime_status_request_no = None
+        failure = _electric.LexusAURequestError("unavailable", status_code=503)
+        self.client._async_api_request = AsyncMock(side_effect=failure)
+        with self.assertRaises(_electric.LexusAURequestError) as raised:
+            await self.poll(previous)
+        self.assertIs(raised.exception, failure)
 
     async def test_older_result_after_renewal_does_not_replace_ev_values(self):
         self.client._async_api_request = AsyncMock(side_effect=[
             self.sample, _ACK, _response("2026-12-24T01:57:56Z", 63, 56.3),
         ])
+        self.assert_previous_ev_values(await self.poll())
+
+    async def test_equal_acquisition_cannot_publish_conflicting_charge_completion(self):
+        conflicting = _response("2026-12-24T12:58:56+11:00", 100, 87.4, plug=45)
+        self.client._async_api_request = AsyncMock(side_effect=[conflicting, _ACK, conflicting])
+        self.assert_previous_ev_values(await self.poll())
+        self.assertEqual(self.request_sequence(), [_GET_OLD, _POST, _GET_NEW])
+
+    async def test_newer_charge_completion_is_accepted_during_cooldown(self):
+        self.client._async_api_request = AsyncMock(side_effect=[
+            self.sample, _ACK, self.sample, _response(_T1, 100, 87.4, plug=45),
+        ])
         updated = await self.poll()
-        self.assertEqual(updated.status.battery_level, 64)
-        self.assertEqual(updated.status.ev_range, 57.2)
+        self.assert_previous_ev_values(updated)
+        self.clock.return_value = 60
+        updated = await self.poll(updated)
+        self.assertEqual(updated.status.plug_status, 45)
+        self.assertEqual(updated.status.battery_level, 100)
+        self.assertEqual(updated.status.ev_range, 87.4)
+        self.assertIsNone(updated.status.remaining_charge_time_minutes)
+        self.assertEqual(self.request_sequence(), [_GET_OLD, _POST, _GET_NEW, _GET_NEW])
 
     async def test_stale_and_missing_full_samples_preserve_live_values_and_charging(self):
         self.client._async_api_request = AsyncMock(side_effect=[_response(_T1, 68, 61.0), _response(_T2, 69, 61.8)])
@@ -141,10 +211,17 @@ class LiveElectricFreshnessTests(IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.battery_level, 100)
         self.assertEqual(updated.status.ev_range, 87.4)
 
-    async def test_missing_acquisition_does_not_force_renewal(self):
-        self.client._async_api_request = AsyncMock(return_value=_response(None))
-        await self.poll()
-        self.assertEqual(self.request_sequence(), [_GET_OLD])
+    async def test_unknown_acquisition_cannot_overwrite_ev_values_or_force_renewal(self):
+        for timestamp in (None, "invalid", "2026-12-24T02:00:56"):
+            with self.subTest(timestamp=timestamp):
+                self.client._async_api_request = AsyncMock(return_value=_response(timestamp, 100, 87.4, plug=45))
+                self.assert_previous_ev_values(await self.poll())
+                self.assertEqual(self.request_sequence(), [_GET_OLD])
+
+    async def test_missing_acquisition_on_replacement_cannot_overwrite_accepted_ev_values(self):
+        self.client._async_api_request = AsyncMock(side_effect=[self.sample, _ACK, _response(None, 100, 87.4, plug=45)])
+        self.assert_previous_ev_values(await self.poll())
+        self.assertEqual(self.request_sequence(), [_GET_OLD, _POST, _GET_NEW])
 
     async def test_initial_post_is_not_repeated_if_sample_has_not_advanced(self):
         self.client._realtime_status_request_no = None
