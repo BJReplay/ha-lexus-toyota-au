@@ -124,8 +124,11 @@ class _ElectricPollState:
         if deadline is not None:
             if not stopped or now < deadline:
                 return
-            # An untimestamped ETA belongs to the expired charging window.
+            # An ETA belongs to the expired session even if it was timestamped.
+            # Keep its acquisition watermark so an old payload cannot restore it.
             self.provisional.pop(_ETA, None)
+            if _ETA in self.acquired_at:
+                self.values[_ETA] = None
         self.provisional["plug_status"] = 40
         self.provisional_charging_until = now + _PROVISIONAL_CHARGING_SECONDS
 
@@ -367,11 +370,8 @@ async def async_read_live_electric_status(
         else:
             if response is not None:
                 acquired_at = _acquisition(response)
+                samples.append(response)
                 if acquired_at is None:
-                    if not state.acquired_at:
-                        samples.append(response)
-                    else:
-                        LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
                     now = monotonic()
                     invalid = state.invalid_acquisition_since
                     if invalid is None or invalid[0] != request_no:
@@ -381,7 +381,6 @@ async def async_read_live_electric_status(
                         return samples
                 else:
                     state.invalid_acquisition_since = None
-                    samples.append(response)
                     values = _sample_values(response)
                     progresses = _record_charge_progress(state, values, acquired_at)
                     plug = values.get("plug_status")
@@ -435,6 +434,7 @@ def accept_live_electric_status(
     state = _state(client, previous.vehicle.vin)
     accepted = None
     untimestamped = None
+    observed_plug = None
     timestamped: list[tuple[datetime, dict[str, Any], dict[str, Any] | None]] = []
     for payload in samples:
         acquired_at = _acquisition(payload)
@@ -442,7 +442,16 @@ def accept_live_electric_status(
             timestamped.append((acquired_at, _sample_values(payload), payload))
         else:
             untimestamped = payload
+            plug = LexusAUStatus.from_payload(payload).plug_status
+            if plug is not None:
+                observed_plug = plug
     timestamped.extend((acquired_at, values, None) for acquired_at, values in _graphql_samples(graphql))
+    if observed_plug is not None and (state.acquired_at or any(values for _, values, _ in timestamped)):
+        # The verified overlay blocks raw EV publication, but an untimestamped
+        # plug observation can still provide evidence for a provisional window.
+        # Observe before merging so a fresh ETA in this poll is not discarded.
+        if not any("plug_status" in values for _, values, _ in timestamped):
+            state.observe_plug_fallback(observed_plug)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
         if state.remember(values, acquired_at):
             if payload is not None:
