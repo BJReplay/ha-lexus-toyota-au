@@ -105,8 +105,8 @@ class _ElectricPollState:
                 name: value for name in CHARGING_FIELDS if (value := getattr(status, name)) is not None
             })
 
-    def observe_full_plug_fallback(self, plug: int | None) -> None:
-        """Record a full poll's plug state as provisional session evidence."""
+    def observe_plug_fallback(self, plug: int | None) -> None:
+        """Record a new plug observation as provisional session evidence."""
         if "plug_status" in self.acquired_at:
             return
         deadline = self.provisional_charging_until
@@ -115,19 +115,17 @@ class _ElectricPollState:
             # has expired. Do not carry an in-window stop past the deadline.
             if deadline is not None and monotonic() >= deadline:
                 self.provisional_stop_observed = True
-        elif plug == 40:
-            self.observe_provisional_charging()
-
-    def observe_provisional_charging(self) -> None:
-        """Allow one bounded window per observed provisional charge session."""
-        if "plug_status" in self.acquired_at:
             return
-        deadline = self.provisional_charging_until
+        if plug != 40:
+            return
         stopped = self.provisional_stop_observed
         self.provisional_stop_observed = False
         now = monotonic()
-        if deadline is not None and (not stopped or now < deadline):
-            return
+        if deadline is not None:
+            if not stopped or now < deadline:
+                return
+            # An untimestamped ETA belongs to the expired charging window.
+            self.provisional.pop(_ETA, None)
         self.provisional["plug_status"] = 40
         self.provisional_charging_until = now + _PROVISIONAL_CHARGING_SECONDS
 
@@ -215,16 +213,16 @@ def _published_values(state: _ElectricPollState) -> dict[str, Any]:
 
 
 def expire_provisional_charging(
-    client: LexusAUBaseClient, snapshot: LexusAUSnapshot, *, observed_charging: bool = False
+    client: LexusAUBaseClient, snapshot: LexusAUSnapshot, *, observed_plug: int | None = None
 ) -> LexusAUSnapshot:
-    """Bound provisional charging and suppress its expired untimestamped ETA."""
+    """Apply a new focused plug observation and bound provisional publication."""
     if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
     if "plug_status" in state.acquired_at:
         return snapshot
-    if observed_charging and snapshot.status.plug_status == 40:
-        state.observe_provisional_charging()
+    if observed_plug is not None and observed_plug == snapshot.status.plug_status:
+        state.observe_plug_fallback(observed_plug)
     deadline = state.provisional_charging_until
     if deadline is None or monotonic() < deadline:
         return snapshot
@@ -240,7 +238,7 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
-    state.observe_full_plug_fallback(snapshot.status.plug_status)
+    state.observe_plug_fallback(snapshot.status.plug_status)
     _remember_full_samples(state, snapshot)
     values = _published_values(state)
     if not values and snapshot.status.plug_status == 45:

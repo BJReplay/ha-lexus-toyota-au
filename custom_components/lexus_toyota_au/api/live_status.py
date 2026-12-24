@@ -98,14 +98,14 @@ async def async_get_live_snapshot(
     if engine_running:
         updates.update(_available_fields(parsed, _DRIVING_FIELDS))
     # A carried-forward or reconciled plug state is not a new observation.
-    observed_charging = updates.get("plug_status") == 40 and "plug_status" not in electric_values
+    observed_plug = updates.get("plug_status") if "plug_status" not in electric_values else None
     allowed_fields = (CHARGING_FIELDS if charging else ()) + (_DRIVING_FIELDS if engine_running else ())
     updates.update({name: value for name, value in electric_values.items() if name in allowed_fields})
     if "plug_status" in allowed_fields and updates.get("plug_status", previous.status.plug_status) == 45:
         updates["remaining_charge_time_minutes"] = None
 
     updated = replace(previous, status=replace(previous.status, **updates))
-    return expire_provisional_charging(client, updated, observed_charging=observed_charging)
+    return expire_provisional_charging(client, updated, observed_plug=observed_plug)
 
 
 def _available_fields(status: LexusAUStatus, fields: tuple[str, ...]) -> dict[str, Any]:
