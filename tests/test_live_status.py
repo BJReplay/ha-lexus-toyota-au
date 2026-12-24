@@ -47,19 +47,20 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
     async def test_charging_poll_updates_charge_fields_only(self) -> None:
         previous = _snapshot(ev_vehicle=True, plug_status=40, battery_level=50, speed=12, odometer=1234)
         client = SimpleNamespace(
-            async_get_realtime_electric_status=AsyncMock(
+            _realtime_status_request_no="existing",
+            _async_api_request=AsyncMock(
                 return_value={
                     "payload": {
+                        "realtimeStatusResult": {"status": 0},
                         "vehicleInfo": {
                             "chargeInfo": {
                                 "plugStatus": 45,
                                 "chargeRemainingAmount": 80,
                             }
-                        }
+                        },
                     }
                 }
             ),
-            _async_api_request=AsyncMock(return_value={}),
         )
 
         updated = await _live.async_get_live_snapshot(
@@ -73,14 +74,11 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.status.battery_level, 80)
         self.assertEqual(updated.status.speed, 12)
         self.assertEqual(updated.status.odometer, 1234)
-        client.async_get_realtime_electric_status.assert_awaited_once_with()
-        client._async_api_request.assert_not_awaited()
+        client._async_api_request.assert_awaited_once_with("GET", "/oneapi/v3/electric/status?realtime-status=existing", profile="route")
 
     async def test_charging_poll_skips_electric_status_for_non_ev(self) -> None:
         previous = _snapshot(plug_status=40, battery_level=50)
-        client = SimpleNamespace(
-            async_get_realtime_electric_status=AsyncMock(),
-        )
+        client = SimpleNamespace(_async_api_request=AsyncMock())
 
         updated = await _live.async_get_live_snapshot(
             client,
@@ -90,7 +88,7 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(updated.status.battery_level, 50)
-        client.async_get_realtime_electric_status.assert_not_awaited()
+        client._async_api_request.assert_not_awaited()
 
     async def test_driving_poll_updates_speed_and_engine_state(self) -> None:
         previous = _snapshot(engine_running=True, speed=0, battery_level=70)

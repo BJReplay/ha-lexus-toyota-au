@@ -12,6 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed  # type: ignore
 from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignore
 
 from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
+from .api.live_electric import reconcile_full_electric_status
 from .api.live_status import _DRIVING_FIELDS, async_get_live_snapshot
 from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
 from .coordinator import LexusAUCoordinator
@@ -78,6 +79,7 @@ class LexusAULiveCoordinator(LexusAUCoordinator):
                 snapshot = await self.client.async_get_snapshot(
                     use_realtime_electric_status=use_realtime_electric_status,
                 )
+                snapshot = reconcile_full_electric_status(self.client, snapshot)
                 self._last_full_refresh_monotonic = monotonic()
                 poll_kind = "full"
         except LexusAUAuthError as err:

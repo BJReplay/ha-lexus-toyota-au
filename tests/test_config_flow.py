@@ -125,6 +125,15 @@ except ModuleNotFoundError:
     sys.modules["homeassistant.helpers.httpx_client"] = httpx_client_stub
     sys.modules["homeassistant.helpers.selector"] = selector_stub
 
+# Button setup uses the registry; the standalone tests only import it.
+# Complete an existing helpers stub too, regardless of test import order.
+_helpers = sys.modules["homeassistant.helpers"]
+if not hasattr(_helpers, "__file__"):
+    _registry_name = "homeassistant.helpers.entity_registry"
+    _helpers.entity_registry = sys.modules.setdefault(  # type: ignore
+        _registry_name, types.ModuleType(_registry_name)
+    )
+
 _ensure_module("custom_components", types.ModuleType("custom_components"))
 if "custom_components" in sys.modules:
     sys.modules["custom_components"].__path__ = [  # type: ignore
