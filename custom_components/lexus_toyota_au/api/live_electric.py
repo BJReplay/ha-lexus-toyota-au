@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from time import monotonic
@@ -25,6 +26,8 @@ from .polling_client import (
 LOGGER = logging.getLogger(__name__)
 EV_REQUEST_COOLDOWN_SECONDS = 120
 _INVALID_ACQUISITION_GRACE_SECONDS = 60
+_PROVISIONAL_CHARGING_SECONDS = 180
+_CHARGING_OBSERVATION_LIMIT = 32
 CHARGING_FIELDS = (
     "battery_level",
     "ev_range",
@@ -37,6 +40,7 @@ CHARGING_FIELDS = (
     "interior_temperature",
 )
 _PRIMARY_CHARGE_FIELDS = ("battery_level", "ev_range")
+_STOPPED_PLUG_STATES = (12, 36, 45)
 _ETA = "remaining_charge_time_minutes"
 
 
@@ -52,10 +56,14 @@ class _ElectricPollState:
     request_no: str | None = None
     request_acquired_at: dict[str, datetime] = field(default_factory=dict)
     request_stale_since: dict[str, float] = field(default_factory=dict)
+    request_alternate_at: dict[str, datetime | None] = field(default_factory=dict)
+    realtime_primary_fields: set[str] = field(default_factory=set)
     charging_started_at: datetime | None = None
+    charging_observations: deque[datetime] = field(default_factory=lambda: deque(maxlen=_CHARGING_OBSERVATION_LIMIT))
     acquired_at: dict[str, datetime] = field(default_factory=dict)
     values: dict[str, Any] = field(default_factory=dict)
     provisional: dict[str, Any] = field(default_factory=dict)
+    provisional_charging_until: float | None = None
 
     def is_newer(self, name: str, acquired_at: datetime) -> bool:
         previous = self.acquired_at.get(name)
@@ -65,8 +73,10 @@ class _ElectricPollState:
         """Advance only the fields actually supplied by this sample."""
         updates = {name: value for name, value in values.items() if self.is_newer(name, acquired_at)}
         plug = updates.get("plug_status")
-        if plug == 40 and self.values.get("plug_status", self.provisional.get("plug_status")) != 40:
-            self.charging_started_at = acquired_at
+        if plug == 40:
+            self.charging_observations.append(acquired_at)
+            if self.values.get("plug_status", self.provisional.get("plug_status")) != 40:
+                self.charging_started_at = acquired_at
         if values.get("plug_status") == 45:
             latest_plug = self.acquired_at.get("plug_status")
             if (
@@ -75,10 +85,12 @@ class _ElectricPollState:
                 and acquired_at < latest_plug
                 and (self.charging_started_at is None or self.charging_started_at < acquired_at)
             ):
-                # A late completion proves a restart occurred. Use the known
-                # charging observation as a conservative ETA cutoff without
-                # rolling the published plug state back to complete.
-                self.charging_started_at = latest_plug
+                # The first retained charging observation after completion is
+                # the restart bound; later observations must not hide its ETA.
+                self.charging_started_at = min(
+                    (observed for observed in self.charging_observations if observed > acquired_at),
+                    default=latest_plug,
+                )
             if plug == 45 and self.is_newer(_ETA, acquired_at):
                 updates[_ETA] = None
         self.values.update(updates)
@@ -91,6 +103,18 @@ class _ElectricPollState:
             self.provisional.update({
                 name: value for name in CHARGING_FIELDS if (value := getattr(status, name)) is not None
             })
+
+    def observe_full_plug_fallback(self, plug: int | None) -> None:
+        """Bootstrap charging briefly without replacing verified plug data."""
+        if "plug_status" in self.acquired_at:
+            return
+        if plug in _STOPPED_PLUG_STATES and self.provisional.get("plug_status") == 40:
+            self.provisional["plug_status"] = plug
+            self.provisional_charging_until = None
+        elif plug == 40 and (not self.acquired_at or "plug_status" in self.provisional):
+            self.provisional["plug_status"] = 40
+            if self.provisional_charging_until is None:
+                self.provisional_charging_until = monotonic() + _PROVISIONAL_CHARGING_SECONDS
 
 
 def _state(client: LexusAUBaseClient, vin: str) -> _ElectricPollState:
@@ -167,6 +191,14 @@ def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     if not state.acquired_at:
         return {}
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
+    if (
+        values["plug_status"] == 40
+        and "plug_status" not in state.acquired_at
+        and state.provisional_charging_until is not None
+        and monotonic() >= state.provisional_charging_until
+    ):
+        values["plug_status"] = None
+        values[_ETA] = None
     eta_time = state.acquired_at.get(_ETA)
     if values["plug_status"] == 45 or (
         state.charging_started_at is not None and (eta_time is None or eta_time < state.charging_started_at)
@@ -180,10 +212,7 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     if not snapshot.vehicle.supports_ev_data:
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
-    if not state.acquired_at and snapshot.status.plug_status == 40:
-        # Let an otherwise partial first snapshot enter focused charging mode.
-        # Do not admit other untimestamped fields or replace a verified plug state.
-        state.provisional.setdefault("plug_status", 40)
+    state.observe_full_plug_fallback(snapshot.status.plug_status)
     _remember_full_samples(state, snapshot)
     values = _published_values(state)
     if not values and snapshot.status.plug_status == 45:
@@ -251,6 +280,7 @@ def _track_request(state: _ElectricPollState, request_no: str | None, previous: 
     state.request_no = request_no
     state.request_acquired_at.clear()
     state.request_stale_since.clear()
+    state.request_alternate_at.clear()
     state.invalid_acquisition_since = None
     # Only a sample explicitly attributed to this ID can seed its history.
     payload = previous.electric_status
@@ -265,18 +295,25 @@ def _track_request(state: _ElectricPollState, request_no: str | None, previous: 
 
 
 def _record_charge_progress(state: _ElectricPollState, values: dict[str, Any], acquired_at: datetime) -> bool:
-    """A progressing field cannot hide a persistently stalled primary sibling."""
+    """Watch for missing realtime fields across IDs without comparing ID clocks."""
     now = monotonic()
     progressed = False
     for name in _PRIMARY_CHARGE_FIELDS:
         prior = state.request_acquired_at.get(name)
         if name in values and (prior is None or acquired_at > prior):
+            state.realtime_primary_fields.add(name)
             state.request_acquired_at[name] = acquired_at
             state.request_stale_since.pop(name, None)
+            state.request_alternate_at.pop(name, None)
             progressed = True
-        elif prior is not None:
-            # Only expect fields this ID has supplied, not fields from another source.
-            state.request_stale_since.setdefault(name, now)
+        elif name in state.realtime_primary_fields:
+            # A prior ID establishes field coverage, not the new ID's clock.
+            # During a realtime gap, accepted updates from another source can
+            # keep the published field fresh without forcing another POST.
+            published_at = state.acquired_at.get(name)
+            if name not in state.request_stale_since or published_at != state.request_alternate_at.get(name):
+                state.request_stale_since[name] = now
+                state.request_alternate_at[name] = published_at
     stalled = any(now - since >= EV_REQUEST_COOLDOWN_SECONDS for since in state.request_stale_since.values())
     return progressed and not stalled
 
@@ -325,7 +362,7 @@ async def async_read_live_electric_status(
                     progresses = _record_charge_progress(state, values, acquired_at)
                     plug = values.get("plug_status")
                     ends_charging = (
-                        plug in (12, 36, 45)
+                        plug in _STOPPED_PLUG_STATES
                         and plug != state.values.get("plug_status", state.provisional.get("plug_status"))
                         and state.is_newer("plug_status", acquired_at)
                     )
