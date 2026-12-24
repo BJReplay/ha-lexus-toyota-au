@@ -110,9 +110,11 @@ class _ElectricPollState:
         if "plug_status" in self.acquired_at:
             return
         deadline = self.provisional_charging_until
-        if plug in _STOPPED_PLUG_STATES and deadline is not None:
-            # A stop is only evidence for re-arming, not a plug update to publish.
-            self.provisional_stop_observed = True
+        if plug in _STOPPED_PLUG_STATES:
+            # A stop is only evidence for re-arming after the previous window
+            # has expired. Do not carry an in-window stop past the deadline.
+            if deadline is not None and monotonic() >= deadline:
+                self.provisional_stop_observed = True
             return
         if plug != 40:
             return

@@ -46,6 +46,14 @@ class LiveElectricRearmTests(TestCase):
         self.assertEqual(self.full_poll(self.window - 1, 40).plug_status, 40)
         self.assertIsNone(self.full_poll(self.window, 40).plug_status)
 
+    def test_stop_before_expiry_does_not_arm_restart_at_expiry(self):
+        self.assertEqual(self.full_poll(0, 40).plug_status, 40)
+        self.assertEqual(self.full_poll(self.window - 1, 45).plug_status, 40)
+        self.assertIsNone(self.full_poll(self.window, 40).plug_status)
+        self.assertIsNone(self.full_poll(self.window + 1, 40).plug_status)
+        self.assertIsNone(self.full_poll(self.window + 2, 45).plug_status)
+        self.assertEqual(self.full_poll(self.window + 3, 40).plug_status, 40)
+
     def test_untimestamped_stop_and_restart_cannot_replace_verified_plug(self):
         self.assertEqual(self.full_poll(0, 40).plug_status, 40)
         self.assertIsNone(self.full_poll(self.window, 45).plug_status)
