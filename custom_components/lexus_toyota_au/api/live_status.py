@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -11,10 +12,13 @@ from .client import (
     LexusAUBaseClient,
     _merge_payload_sections,
     _negative_electric_status_fields,
+    _payload_section,
 )
 from .const import REMOTE_ENGINE_STATUS_PATH
 from .exceptions import LexusAURequestError
 from .models import LexusAUSnapshot, LexusAUStatus
+
+LOGGER = logging.getLogger(__name__)
 
 _CHARGING_FIELDS = (
     "battery_level",
@@ -68,7 +72,7 @@ async def async_get_live_snapshot(
     names: list[str] = []
     if previous.vehicle.supports_ev_data:
         names.append("electric")
-        calls.append(client.async_get_realtime_electric_status())
+        calls.append(_async_get_fresh_live_electric_status(client, previous))
     if engine_running:
         names.extend(("telemetry", "engine", "graphql_telemetry"))
         calls.extend(
@@ -84,11 +88,6 @@ async def async_get_live_snapshot(
     telemetry_payload = payloads.get("telemetry")
     engine_payload = payloads.get("engine")
     graphql_telemetry_payload = payloads.get("graphql_telemetry")
-
-    if electric_payload is not None:
-        negative_fields = _negative_electric_status_fields(electric_payload)
-        if negative_fields:
-            raise LexusAURequestError("Focused electric status returned negative fields: " + ", ".join(sorted(negative_fields)))
 
     merged_payload: dict[str, Any] = {"payload": {}}
     if electric_payload is not None:
@@ -109,6 +108,64 @@ async def async_get_live_snapshot(
         updates.update(_available_fields(parsed, _DRIVING_FIELDS))
 
     return replace(previous, status=replace(previous.status, **updates))
+
+
+async def _async_get_fresh_live_electric_status(
+    client: LexusAUBaseClient,
+    previous: LexusAUSnapshot,
+) -> dict[str, Any] | None:
+    """Try the current ID first, renewing it once when its sample is stale."""
+    vin = previous.vehicle.vin
+    previous_acquisition = _electric_acquisition_time(previous.electric_status)
+    last_vin, last_acquisition = getattr(client, "_last_live_electric_sample", (None, None))
+    if last_vin == vin and last_acquisition is not None:
+        if previous_acquisition is None or last_acquisition > previous_acquisition:
+            previous_acquisition = last_acquisition
+
+    reused_id = getattr(client, "_realtime_status_request_no", None)
+    response = await client.async_get_realtime_electric_status()
+    acquisition = _electric_acquisition_time(response)
+    if (
+        reused_id is not None
+        and client._realtime_status_request_no == reused_id
+        and previous_acquisition is not None
+        and acquisition is not None
+        and acquisition <= previous_acquisition
+    ):
+        LOGGER.debug(
+            "Realtime EV acquisition did not advance (%s <= %s); requesting a new ID",
+            acquisition,
+            previous_acquisition,
+        )
+        client._realtime_status_request_no = None
+        response = await client.async_get_realtime_electric_status()
+        acquisition = _electric_acquisition_time(response)
+
+    negative_fields = _negative_electric_status_fields(response)
+    if negative_fields:
+        raise LexusAURequestError("Focused electric status returned negative fields: " + ", ".join(sorted(negative_fields)))
+    if acquisition is not None:
+        if previous_acquisition is not None and acquisition < previous_acquisition:
+            LOGGER.debug("Ignoring older realtime EV acquisition (%s < %s)", acquisition, previous_acquisition)
+            return None
+        # Keep the watermark across full polls without replacing the schedule payload.
+        setattr(client, "_last_live_electric_sample", (vin, acquisition))
+    return response
+
+
+def _electric_acquisition_time(response: dict[str, Any] | None) -> datetime | None:
+    """Read the acquisition time of the charge sample, not the HTTP response."""
+    if response is None:
+        return None
+    vehicle_info = _payload_section(response).get("vehicleInfo")
+    timestamp = vehicle_info.get("acquisitionDatetime") if isinstance(vehicle_info, dict) else None
+    if not isinstance(timestamp, str):
+        return None
+    try:
+        acquisition = datetime.fromisoformat(timestamp)
+    except ValueError:
+        return None
+    return acquisition if acquisition.tzinfo is not None else None
 
 
 def _available_fields(status: LexusAUStatus, fields: tuple[str, ...]) -> dict[str, Any]:
