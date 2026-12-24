@@ -44,6 +44,8 @@ class _ElectricPollState:
     vin: str
     last_post: float | None = None
     invalid_acquisition_since: tuple[str, float] | None = None
+    request_no: str | None = None
+    request_acquired_at: dict[str, datetime] = field(default_factory=dict)
     acquired_at: dict[str, datetime] = field(default_factory=dict)
     values: dict[str, Any] = field(default_factory=dict)
 
@@ -54,14 +56,10 @@ class _ElectricPollState:
     def remember(self, values: dict[str, Any], acquired_at: datetime) -> bool:
         """Advance only the fields actually supplied by this sample."""
         updates = {name: value for name, value in values.items() if self.is_newer(name, acquired_at)}
-        if updates.get("plug_status", self.values.get("plug_status")) == 45 and (
-            "plug_status" in updates or _ETA in updates
-        ):
+        if updates.get("plug_status") == 45 and self.is_newer(_ETA, acquired_at):
             updates[_ETA] = None
         self.values.update(updates)
-        for name in updates:
-            previous = self.acquired_at.get(name)
-            self.acquired_at[name] = acquired_at if previous is None else max(previous, acquired_at)
+        self.acquired_at.update(dict.fromkeys(updates, acquired_at))
         return bool(updates)
 
 
@@ -105,8 +103,7 @@ def _graphql_sample(payload: Any) -> tuple[datetime, dict[str, Any]] | None:
     return acquired_at, _sample_values(payload)
 
 
-def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
-    """Merge by field and source time; prefer the dedicated endpoint on ties."""
+def _electric_full_samples(snapshot: LexusAUSnapshot) -> list[tuple[datetime, dict[str, Any]]]:
     samples = []
     for payload in (snapshot.electric_status, snapshot.status.raw.get("electricStatus")):
         if not isinstance(payload, dict) or _negative_electric_status_fields(payload):
@@ -114,11 +111,29 @@ def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot)
         acquired_at = _acquisition(payload)
         if acquired_at is not None:
             samples.append((acquired_at, _sample_values(payload)))
+    return samples
+
+
+def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
+    """Merge by field and source time; prefer the dedicated endpoint on ties."""
+    samples = _electric_full_samples(snapshot)
     graphql = _graphql_sample(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY))
     if graphql is not None:
         samples.append(graphql)
     for acquired_at, values in sorted(samples, key=lambda sample: sample[0], reverse=True):
         state.remember(values, acquired_at)
+
+
+def _published_values(state: _ElectricPollState) -> dict[str, Any]:
+    """Publish only verified EV fields after a timestamped baseline exists."""
+    if not state.acquired_at:
+        return {}
+    values = {name: state.values.get(name) for name in CHARGING_FIELDS}
+    # Suppress ETA in the published state, without discarding a newer partial
+    # ETA which may belong to an out-of-order charging restart.
+    if values["plug_status"] == 45:
+        values[_ETA] = None
+    return values
 
 
 def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUSnapshot) -> LexusAUSnapshot:
@@ -127,11 +142,11 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
         return snapshot
     state = _state(client, snapshot.vehicle.vin)
     _remember_full_samples(state, snapshot)
-    if not state.values and snapshot.status.plug_status != 45:
-        return snapshot
-    values = dict(state.values)
-    if values.get("plug_status", snapshot.status.plug_status) == 45:
+    values = _published_values(state)
+    if not values and snapshot.status.plug_status == 45:
         values[_ETA] = None
+    if not values:
+        return snapshot
     # Leave the original electric payload intact for the charge-schedule calendar.
     return replace(snapshot, status=replace(snapshot.status, **values))
 
@@ -184,11 +199,26 @@ def _can_retain_readings(state: _ElectricPollState, err: Exception, operation: s
     return True
 
 
-def _has_charge_progress(state: _ElectricPollState, values: dict[str, Any], acquired_at: datetime) -> bool:
-    if any(name in values and state.is_newer(name, acquired_at) for name in _PRIMARY_CHARGE_FIELDS):
-        return True
-    plug = values.get("plug_status")
-    return plug in (12, 36, 45) and plug != state.values.get("plug_status") and state.is_newer("plug_status", acquired_at)
+def _track_request(state: _ElectricPollState, request_no: str | None, previous: LexusAUSnapshot) -> None:
+    if state.request_no == request_no:
+        return
+    state.request_no = request_no
+    state.request_acquired_at.clear()
+    state.invalid_acquisition_since = None
+    # Seed a reused ID from the non-GraphQL electric sources only. A newer
+    # GraphQL sample must never move the realtime request's progress baseline.
+    for acquired_at, values in _electric_full_samples(previous):
+        _record_charge_progress(state, values, acquired_at)
+
+
+def _record_charge_progress(state: _ElectricPollState, values: dict[str, Any], acquired_at: datetime) -> bool:
+    progressed = False
+    for name in _PRIMARY_CHARGE_FIELDS:
+        prior = state.request_acquired_at.get(name)
+        if name in values and (prior is None or acquired_at > prior):
+            state.request_acquired_at[name] = acquired_at
+            progressed = True
+    return progressed
 
 
 async def async_read_live_electric_status(
@@ -199,6 +229,7 @@ async def async_read_live_electric_status(
     _remember_full_samples(state, previous)
     samples: list[dict[str, Any]] = []
     request_no = getattr(client, "_realtime_status_request_no", None)
+    _track_request(state, request_no, previous)
     if request_no is not None:
         try:
             response = await _read(client, request_no)
@@ -216,8 +247,9 @@ async def async_read_live_electric_status(
                 acquired_at = _acquisition(response)
                 if acquired_at is None:
                     if not state.acquired_at:
-                        return [response]
-                    LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
+                        samples.append(response)
+                    else:
+                        LOGGER.debug("Ignoring realtime EV readings without a valid acquisition timestamp")
                     now = monotonic()
                     invalid = state.invalid_acquisition_since
                     if invalid is None or invalid[0] != request_no:
@@ -228,7 +260,15 @@ async def async_read_live_electric_status(
                 else:
                     state.invalid_acquisition_since = None
                     samples.append(response)
-                    if _has_charge_progress(state, _sample_values(response), acquired_at):
+                    values = _sample_values(response)
+                    progresses = _record_charge_progress(state, values, acquired_at)
+                    plug = values.get("plug_status")
+                    ends_charging = (
+                        plug in (12, 36, 45)
+                        and plug != state.values.get("plug_status")
+                        and state.is_newer("plug_status", acquired_at)
+                    )
+                    if progresses or ends_charging:
                         return samples
             else:
                 state.invalid_acquisition_since = None
@@ -253,8 +293,12 @@ async def async_read_live_electric_status(
         if not _can_retain_readings(state, err, "renewal"):
             raise
     else:
+        _track_request(state, client._realtime_status_request_no, previous)
         if replacement is not None:
             samples.append(replacement)
+            acquired_at = _acquisition(replacement)
+            if acquired_at is not None:
+                _record_charge_progress(state, _sample_values(replacement), acquired_at)
     return samples
 
 
@@ -268,20 +312,23 @@ def accept_live_electric_status(
     """Commit fresh fields once the focused endpoint reads have succeeded."""
     state = _state(client, previous.vehicle.vin)
     accepted = None
+    untimestamped = None
     timestamped: list[tuple[datetime, dict[str, Any], dict[str, Any] | None]] = []
     for payload in samples:
         acquired_at = _acquisition(payload)
         if acquired_at is not None:
             timestamped.append((acquired_at, _sample_values(payload), payload))
-        elif not state.acquired_at:
-            accepted = payload
+        else:
+            untimestamped = payload
     graphql_sample = _graphql_sample(graphql)
     if graphql_sample is not None:
         timestamped.append((*graphql_sample, None))
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0], reverse=True):
         if state.remember(values, acquired_at):
-            if payload is not None and (accepted is None or _acquisition(accepted) is None):
+            if payload is not None and accepted is None:
                 accepted = payload
         else:
             LOGGER.debug("Ignoring EV sample with no newer fields (acquisition %s)", acquired_at)
-    return accepted, state.values
+    if accepted is None and not state.acquired_at:
+        accepted = untimestamped
+    return accepted, _published_values(state)
