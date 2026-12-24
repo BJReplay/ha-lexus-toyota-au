@@ -231,15 +231,20 @@ def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot)
         state.remember(values, acquired_at, graphql=graphql)
 
 
-def _published_values(state: _ElectricPollState) -> dict[str, Any]:
+def _published_values(state: _ElectricPollState, *, observed_plug: int | None = None) -> dict[str, Any]:
     """Allow verified EV updates, preserving already-published fallback values."""
     if not state.acquired_at:
         if state.retired_graphql_eta_at is None:
             return {}
-        # Keep the active provisional plug state without freezing other raw EV fields.
+        # Fill only a missing plug state; do not replace an explicit observation.
         values = {_ETA: None}
         deadline = state.provisional_charging_until
-        if deadline is not None and monotonic() < deadline and state.provisional.get("plug_status") == 40:
+        if (
+            observed_plug is None
+            and deadline is not None
+            and monotonic() < deadline
+            and state.provisional.get("plug_status") == 40
+        ):
             values["plug_status"] = 40
         return values
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
@@ -279,7 +284,7 @@ def reconcile_full_electric_status(client: LexusAUBaseClient, snapshot: LexusAUS
     state = _state(client, snapshot.vehicle.vin)
     state.observe_plug_fallback(snapshot.status.plug_status)
     _remember_full_samples(state, snapshot)
-    values = _published_values(state)
+    values = _published_values(state, observed_plug=snapshot.status.plug_status)
     if not values and snapshot.status.plug_status == 45:
         values[_ETA] = None
     # Leave the original electric payload intact for the charge-schedule calendar.
@@ -509,6 +514,7 @@ def accept_live_electric_status(
     state = _state(client, previous.vehicle.vin)
     accepted = None
     untimestamped = None
+    untimestamped_plug = None
     observed_plugs: list[tuple[int, int]] = []
     ordered_etas: list[tuple[int, datetime, Any]] = []
     graphql_eta: tuple[int, datetime] | None = None
@@ -524,9 +530,9 @@ def accept_live_electric_status(
                 ordered_etas.append((position, acquired_at, values[_ETA]))
         else:
             untimestamped = payload
-            plug = LexusAUStatus.from_payload(payload).plug_status
-            if plug is not None:
-                observed_plugs.append((position, plug))
+            untimestamped_plug = LexusAUStatus.from_payload(payload).plug_status
+            if untimestamped_plug is not None:
+                observed_plugs.append((position, untimestamped_plug))
     for acquired_at, values in _graphql_samples(graphql):
         timestamped.append((acquired_at, values, None))
         if graphql_after_samples is not None and _ETA in values:
@@ -547,5 +553,5 @@ def accept_live_electric_status(
         else:
             LOGGER.debug("Ignoring EV sample with no newer fields (acquisition %s)", acquired_at)
     if accepted is None and not state.acquired_at:
-        accepted = untimestamped
+        return untimestamped, _published_values(state, observed_plug=untimestamped_plug)
     return accepted, _published_values(state)
