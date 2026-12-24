@@ -68,6 +68,7 @@ class _ElectricPollState:
     provisional_stop_observed: bool = False
     retired_graphql_eta_at: datetime | None = None
     eta_from_graphql: bool = False
+    electric_eta_watermark: datetime | None = None
 
     def is_newer(self, name: str, acquired_at: datetime) -> bool:
         previous = self.acquired_at.get(name)
@@ -76,8 +77,8 @@ class _ElectricPollState:
     def remember(self, values: dict[str, Any], acquired_at: datetime, *, graphql: bool = False) -> bool:
         """Advance only the fields actually supplied by this sample."""
         updates = {name: value for name, value in values.items() if self.is_newer(name, acquired_at)}
-        cutoff = self.retired_graphql_eta_at
-        if graphql and cutoff is not None and acquired_at <= cutoff:
+        cutoff = self.retired_graphql_eta_at if graphql else self.electric_eta_watermark
+        if cutoff is not None and acquired_at <= cutoff:
             updates.pop(_ETA, None)
         plug = updates.get("plug_status")
         if plug == 40:
@@ -102,9 +103,17 @@ class _ElectricPollState:
                 updates[_ETA] = None
         if _ETA in updates:
             self.eta_from_graphql = graphql and updates[_ETA] is not None
+            if not graphql:
+                self.advance_electric_eta_watermark(acquired_at)
         self.values.update(updates)
         self.acquired_at.update(dict.fromkeys(updates, acquired_at))
         return bool(updates)
+
+    def advance_electric_eta_watermark(self, acquired_at: datetime) -> None:
+        """Retain electric endpoint replay protection even when GraphQL wins publication."""
+        cutoff = self.electric_eta_watermark
+        if cutoff is None or acquired_at > cutoff:
+            self.electric_eta_watermark = acquired_at
 
     def retire_graphql_eta(self, acquired_at: datetime) -> None:
         """Keep the GraphQL replay cutoff independent of the active ETA."""
@@ -225,8 +234,14 @@ def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot)
 def _published_values(state: _ElectricPollState) -> dict[str, Any]:
     """Allow verified EV updates, preserving already-published fallback values."""
     if not state.acquired_at:
-        # An ETA replay cutoff is not a verified baseline for other fields.
-        return {_ETA: None} if state.retired_graphql_eta_at is not None else {}
+        if state.retired_graphql_eta_at is None:
+            return {}
+        # Keep the active provisional plug state without freezing other raw EV fields.
+        values = {_ETA: None}
+        deadline = state.provisional_charging_until
+        if deadline is not None and monotonic() < deadline and state.provisional.get("plug_status") == 40:
+            values["plug_status"] = 40
+        return values
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
     eta_time = state.acquired_at.get(_ETA)
     if values["plug_status"] == 45 or (
@@ -475,6 +490,8 @@ def _observe_focused_plugs(
             for eta_index, acquired_at, eta in ordered_etas:
                 if eta_index < index:
                     state.remember({_ETA: eta}, acquired_at)
+                    # Record the replay cutoff even if GraphQL was still ahead.
+                    state.advance_electric_eta_watermark(acquired_at)
             if graphql_eta is not None and graphql_eta[0] < index:
                 state.retire_graphql_eta(graphql_eta[1])
         state.observe_plug_fallback(plug)
