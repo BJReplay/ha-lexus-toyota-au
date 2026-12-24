@@ -111,10 +111,13 @@ class _ElectricPollState:
             return
         deadline = self.provisional_charging_until
         if plug in _STOPPED_PLUG_STATES:
-            # A stop is only evidence for re-arming after the previous window
-            # has expired. Do not carry an in-window stop past the deadline.
-            if deadline is not None and monotonic() >= deadline:
+            # An in-window stop does not arm a restart. Retire the previous
+            # session's ETA only on the first eligible stop, not on repeats.
+            if deadline is not None and not self.provisional_stop_observed and monotonic() >= deadline:
                 self.provisional_stop_observed = True
+                self.provisional.pop(_ETA, None)
+                if _ETA in self.acquired_at:
+                    self.values[_ETA] = None  # Keep its watermark to reject replays.
             return
         if plug != 40:
             return
@@ -124,11 +127,7 @@ class _ElectricPollState:
         if deadline is not None:
             if not stopped or now < deadline:
                 return
-            # An ETA belongs to the expired session even if it was timestamped.
-            # Keep its acquisition watermark so an old payload cannot restore it.
             self.provisional.pop(_ETA, None)
-            if _ETA in self.acquired_at:
-                self.values[_ETA] = None
         self.provisional["plug_status"] = 40
         self.provisional_charging_until = now + _PROVISIONAL_CHARGING_SECONDS
 
@@ -434,7 +433,7 @@ def accept_live_electric_status(
     state = _state(client, previous.vehicle.vin)
     accepted = None
     untimestamped = None
-    observed_plug = None
+    observed_plugs: list[int] = []
     timestamped: list[tuple[datetime, dict[str, Any], dict[str, Any] | None]] = []
     for payload in samples:
         acquired_at = _acquisition(payload)
@@ -444,14 +443,15 @@ def accept_live_electric_status(
             untimestamped = payload
             plug = LexusAUStatus.from_payload(payload).plug_status
             if plug is not None:
-                observed_plug = plug
+                observed_plugs.append(plug)
     timestamped.extend((acquired_at, values, None) for acquired_at, values in _graphql_samples(graphql))
-    if observed_plug is not None and (state.acquired_at or any(values for _, values, _ in timestamped)):
-        # The verified overlay blocks raw EV publication, but an untimestamped
-        # plug observation can still provide evidence for a provisional window.
-        # Observe before merging so a fresh ETA in this poll is not discarded.
+    if observed_plugs and (state.acquired_at or any(values for _, values, _ in timestamped) or len(observed_plugs) > 1):
+        # Preserve plug evidence in GET order: renewal can see a stop and a
+        # restart in the same poll. A single raw observation without an
+        # overlay is still handled after merging the focused snapshot.
         if not any("plug_status" in values for _, values, _ in timestamped):
-            state.observe_plug_fallback(observed_plug)
+            for plug in observed_plugs:
+                state.observe_plug_fallback(plug)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
         if state.remember(values, acquired_at):
             if payload is not None:
