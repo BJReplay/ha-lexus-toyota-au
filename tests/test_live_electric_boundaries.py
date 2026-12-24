@@ -22,11 +22,11 @@ class LiveElectricBoundaryTests(IsolatedAsyncioTestCase):
         client._realtime_status_request_no = "old"
         return client
 
-    def test_untimestamped_stop_only_replaces_provisional_plug(self):
+    def test_untimestamped_stop_does_not_override_known_plug(self):
         soc = _partial(fixtures._T1, charge={"chargeRemainingAmount": 65})
         for stop in (12, 36, 45):
             for verified in (False, True):
-                with self.subTest(stop=stop, verified=verified):
+                with self.subTest(stop=stop, verified=verified), patch.object(_electric, "monotonic", return_value=0):
                     client = self.new_client()
                     sample = fixtures._response(fixtures._T1, 65) if verified else soc
                     first = replace(_snapshot(ev_vehicle=True, plug_status=40), electric_status=sample)
@@ -34,8 +34,12 @@ class LiveElectricBoundaryTests(IsolatedAsyncioTestCase):
                     self.assertEqual(first.status.plug_status, 40)
                     next_full = replace(first, status=replace(first.status, plug_status=stop), electric_status=soc)
                     published = _electric.reconcile_full_electric_status(client, next_full)
-                    self.assertEqual(published.status.plug_status, 40 if verified else stop)
+                    self.assertEqual(published.status.plug_status, 40)
                     self.assertEqual(published.status.battery_level, 65)
+                    fresh_stop = _partial(fixtures._T2, charge={"plugStatus": stop})
+                    verified_stop = _electric.reconcile_full_electric_status(client, replace(next_full, electric_status=fresh_stop))
+                    self.assertEqual(verified_stop.status.plug_status, stop)
+                    self.assertEqual(verified_stop.status.battery_level, 65)
 
     async def test_provisional_charging_expires_without_a_verified_plug(self):
         client = self.new_client()
@@ -45,7 +49,8 @@ class LiveElectricBoundaryTests(IsolatedAsyncioTestCase):
             first = _electric.reconcile_full_electric_status(client, initial)
             self.assertEqual(first.status.plug_status, 40)
             clock.return_value = _electric._PROVISIONAL_CHARGING_SECONDS - 1
-            repeated = _electric.reconcile_full_electric_status(client, initial)
+            completed = replace(initial, status=replace(initial.status, plug_status=45))
+            repeated = _electric.reconcile_full_electric_status(client, completed)
             self.assertEqual(repeated.status.plug_status, 40)
             clock.return_value += 1
             client._async_api_request = AsyncMock(return_value=_partial(fixtures._T2, charge={"chargeRemainingAmount": 66}))
@@ -53,6 +58,7 @@ class LiveElectricBoundaryTests(IsolatedAsyncioTestCase):
             self.assertIsNone(expired.status.plug_status)
             self.assertEqual(expired.status.battery_level, 66)
             self.assertIsNone(_electric.reconcile_full_electric_status(client, initial).status.plug_status)
+            self.assertIsNone(_electric.reconcile_full_electric_status(client, completed).status.plug_status)
 
     def test_late_completion_preserves_eta_after_first_restart_observation(self):
         client = self.new_client()

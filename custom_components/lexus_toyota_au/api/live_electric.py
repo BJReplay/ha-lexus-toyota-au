@@ -105,13 +105,10 @@ class _ElectricPollState:
             })
 
     def observe_full_plug_fallback(self, plug: int | None) -> None:
-        """Bootstrap charging briefly without replacing verified plug data."""
-        if "plug_status" in self.acquired_at:
+        """Bootstrap charging briefly without trusting an untimestamped stop."""
+        if plug != 40 or "plug_status" in self.acquired_at:
             return
-        if plug in _STOPPED_PLUG_STATES and self.provisional.get("plug_status") == 40:
-            self.provisional["plug_status"] = plug
-            self.provisional_charging_until = None
-        elif plug == 40 and (not self.acquired_at or "plug_status" in self.provisional):
+        if not self.acquired_at or self.provisional.get("plug_status") == 40:
             self.provisional["plug_status"] = 40
             if self.provisional_charging_until is None:
                 self.provisional_charging_until = monotonic() + _PROVISIONAL_CHARGING_SECONDS
