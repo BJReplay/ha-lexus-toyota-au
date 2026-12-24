@@ -7,8 +7,9 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD  # type: ignore
 from homeassistant.core import HomeAssistant  # type: ignore
 from homeassistant.helpers.httpx_client import create_async_httpx_client  # type: ignore
 
-from .api import LexusAUClient, LexusAUToken
+from .api import LexusAUToken
 from .api.brands import BRAND_LEXUS, DEFAULT_BRAND
+from .api.polling_client import LexusAUPollingClient
 from .const import CONF_BRAND, CONF_DEVICE_ID, CONF_TOKEN, CONF_VIN, DOMAIN, PLATFORMS
 from .live_coordinator import LexusAULiveCoordinator
 from .token_storage import export_token_data, restore_token
@@ -23,7 +24,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LexusAUConfigEntry) -> b
             data={**entry.data, CONF_TOKEN: export_token_data(token)},
         )
 
-    client = LexusAUClient(
+    client = LexusAUPollingClient(
         username=entry.data[CONF_EMAIL],
         password=entry.data[CONF_PASSWORD],
         vin=entry.data[CONF_VIN],

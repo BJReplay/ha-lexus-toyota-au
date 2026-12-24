@@ -65,13 +65,15 @@ async def async_get_live_snapshot(
         )
 
     payloads = dict(zip(names, await asyncio.gather(*calls), strict=True))
-    electric_payload = None
-    electric_values: dict[str, Any] = {}
-    if previous.vehicle.supports_ev_data:
-        electric_payload, electric_values = accept_live_electric_status(client, previous, payloads["electric"])
     telemetry_payload = payloads.get("telemetry")
     engine_payload = payloads.get("engine")
     graphql_telemetry_payload = payloads.get("graphql_telemetry")
+    electric_payload = None
+    electric_values: dict[str, Any] = {}
+    if previous.vehicle.supports_ev_data:
+        electric_payload, electric_values = accept_live_electric_status(
+            client, previous, payloads["electric"], graphql=graphql_telemetry_payload
+        )
 
     merged_payload: dict[str, Any] = {"payload": {}}
     if electric_payload is not None:
@@ -92,6 +94,8 @@ async def async_get_live_snapshot(
         updates.update(_available_fields(parsed, _DRIVING_FIELDS))
     allowed_fields = (CHARGING_FIELDS if charging else ()) + (_DRIVING_FIELDS if engine_running else ())
     updates.update({name: value for name, value in electric_values.items() if name in allowed_fields})
+    if "plug_status" in allowed_fields and updates.get("plug_status", previous.status.plug_status) == 45:
+        updates["remaining_charge_time_minutes"] = None
 
     return replace(previous, status=replace(previous.status, **updates))
 
