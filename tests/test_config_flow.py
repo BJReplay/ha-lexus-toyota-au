@@ -125,6 +125,15 @@ except ModuleNotFoundError:
     sys.modules["homeassistant.helpers.httpx_client"] = httpx_client_stub
     sys.modules["homeassistant.helpers.selector"] = selector_stub
 
+# Button setup uses the registry; the standalone tests only import it.
+# Complete an existing helpers stub too, regardless of test import order.
+_helpers = sys.modules["homeassistant.helpers"]
+if not hasattr(_helpers, "__file__"):
+    _registry_name = "homeassistant.helpers.entity_registry"
+    _helpers.entity_registry = sys.modules.setdefault(  # type: ignore
+        _registry_name, types.ModuleType(_registry_name)
+    )
+
 _ensure_module("custom_components", types.ModuleType("custom_components"))
 if "custom_components" in sys.modules:
     sys.modules["custom_components"].__path__ = [  # type: ignore
@@ -246,11 +255,11 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
         channel_field = next(field for field in form["data_schema"] if field == "otp_channel")
         self.assertEqual(channel_field.default, "phone")
 
-        result = await flow.async_step_otp_channel({"otp_channel": "email", "otp_action": "continue"})
+        result = await flow.async_step_otp_channel({"otp_channel": "phone", "otp_action": "continue"})
 
         self.assertEqual(result["step_id"], "otp")
-        self.assertEqual(flow._pending_data["otp_channel"], "email")
-        client.async_select_otp_channel.assert_awaited_once_with("email")
+        self.assertEqual(flow._pending_data["otp_channel"], "phone")
+        client.async_select_otp_channel.assert_awaited_once_with("phone")
 
     async def test_otp_can_restart_authentication_for_a_new_challenge(self) -> None:
         flow, _ = self.create_flow()
