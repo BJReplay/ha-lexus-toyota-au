@@ -22,7 +22,7 @@ def _response(timestamp, battery=64, ev_range=57.2, plug=40):
     return {
         "timestamp": "2026-12-24T03:16:19.767657Z",
         "payload": {
-            "realtimeStatusResult": {"status": 0, "result": 0},
+            "realtimeStatusResult": {"status": 0, "result": 0, "appRequestNo": "old"},
             "vehicleInfo": {
                 "acquisitionDatetime": timestamp,
                 "chargeInfo": {"plugStatus": plug, "chargeRemainingAmount": battery, "evTravelableDistance": ev_range},
