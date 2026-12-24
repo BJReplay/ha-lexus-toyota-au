@@ -64,6 +64,7 @@ class _ElectricPollState:
     values: dict[str, Any] = field(default_factory=dict)
     provisional: dict[str, Any] = field(default_factory=dict)
     provisional_charging_until: float | None = None
+    provisional_stop_observed: bool = False
 
     def is_newer(self, name: str, acquired_at: datetime) -> bool:
         previous = self.acquired_at.get(name)
@@ -105,13 +106,26 @@ class _ElectricPollState:
             })
 
     def observe_full_plug_fallback(self, plug: int | None) -> None:
-        """Bootstrap charging briefly without trusting an untimestamped stop."""
-        if plug != 40 or "plug_status" in self.acquired_at:
+        """Allow one bounded window per observed provisional charge session."""
+        if "plug_status" in self.acquired_at:
             return
-        if not self.acquired_at or self.provisional.get("plug_status") == 40:
-            self.provisional["plug_status"] = 40
-            if self.provisional_charging_until is None:
-                self.provisional_charging_until = monotonic() + _PROVISIONAL_CHARGING_SECONDS
+        deadline = self.provisional_charging_until
+        if plug in _STOPPED_PLUG_STATES and deadline is not None:
+            # A stop is only evidence for re-arming, not a plug update to publish.
+            self.provisional_stop_observed = True
+            return
+        if plug != 40:
+            return
+        stopped = self.provisional_stop_observed
+        self.provisional_stop_observed = False
+        now = monotonic()
+        if deadline is None:
+            if self.acquired_at and self.provisional.get("plug_status") != 40:
+                return
+        elif not stopped or now < deadline:
+            return
+        self.provisional["plug_status"] = 40
+        self.provisional_charging_until = now + _PROVISIONAL_CHARGING_SECONDS
 
 
 def _state(client: LexusAUBaseClient, vin: str) -> _ElectricPollState:
