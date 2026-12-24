@@ -76,3 +76,63 @@ class LiveElectricProvisionalStopTests(IsolatedAsyncioTestCase):
         self.assertNotIn("plug_status", state.acquired_at)
         self.assertFalse(state.provisional_stop_observed)
         self.assertEqual(state.provisional_charging_until, deadline)
+
+    async def focused_replacement(self, previous, replacement, *, stop=12):
+        state = _electric._state(self.client, previous.vehicle.vin)
+        request_no = self.client._realtime_status_request_no
+        state.request_no = request_no
+        state.invalid_acquisition_since = (
+            request_no,
+            self.clock.return_value - _electric._INVALID_ACQUISITION_GRACE_SECONDS,
+        )
+        self.client._async_api_request = AsyncMock(side_effect=[
+            _partial(None, charge={"plugStatus": stop}),
+            {"payload": {"appRequestNo": "new"}},
+            replacement,
+        ])
+        result = await _live.async_get_live_snapshot(self.client, previous, charging=True, engine_running=False)
+        self.assertEqual([call.args[0] for call in self.client._async_api_request.await_args_list], ["GET", "POST", "GET"])
+        return result
+
+    async def test_focused_replacement_uses_last_explicit_plug_and_replacement_soc(self):
+        for replacement_plug in (None, 40, 45):
+            with self.subTest(replacement_plug=replacement_plug):
+                resumed = self.rearm()
+                state = _electric._state(self.client, resumed.vehicle.vin)
+                deadline = state.provisional_charging_until
+                self.clock.return_value += 1
+                charge = {"chargeRemainingAmount": 65}
+                if replacement_plug is not None:
+                    charge["plugStatus"] = replacement_plug
+                result = await self.focused_replacement(resumed, _partial(None, charge=charge))
+                self.assertEqual(result.status.plug_status, 12 if replacement_plug is None else replacement_plug)
+                self.assertEqual(result.status.battery_level, 65)
+                self.assertIsNone(result.status.remaining_charge_time_minutes)
+                self.assertNotIn("plug_status", state.acquired_at)
+                self.assertFalse(state.provisional_stop_observed)
+                self.assertEqual(state.provisional_charging_until, deadline)
+
+    async def test_focused_omission_does_not_lose_stop_at_expiry(self):
+        resumed = self.rearm()
+        state = _electric._state(self.client, resumed.vehicle.vin)
+        self.clock.return_value = state.provisional_charging_until
+        stopped = await self.focused_replacement(resumed, _partial(None, charge={"chargeRemainingAmount": 65}))
+        self.assertEqual(stopped.status.plug_status, 12)
+        self.assertTrue(state.provisional_stop_observed)
+        self.clock.return_value += 1
+        restarted = self.full(_partial(None, charge={"plugStatus": 40}))
+        self.assertEqual(restarted.status.plug_status, 40)
+        self.assertEqual(state.provisional_charging_until, self.clock.return_value + self.window)
+        self.assertIsNone(restarted.status.remaining_charge_time_minutes)
+
+    async def test_focused_replacement_does_not_override_verified_plug(self):
+        resumed = self.rearm()
+        state = _electric._state(self.client, resumed.vehicle.vin)
+        verified = _partial(fixtures._T2, charge={"plugStatus": 40, "chargeRemainingAmount": 60})
+        _electric.accept_live_electric_status(self.client, resumed, [verified])
+        self.clock.return_value += 1
+        result = await self.focused_replacement(resumed, _partial(None, charge={"chargeRemainingAmount": 65}))
+        self.assertEqual(result.status.plug_status, 40)
+        self.assertEqual(result.status.battery_level, 60)
+        self.assertEqual(state.acquired_at["plug_status"], datetime.fromisoformat(fixtures._T2))
+        self.assertFalse(state.provisional_stop_observed)

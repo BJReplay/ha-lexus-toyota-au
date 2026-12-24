@@ -537,14 +537,15 @@ def accept_live_electric_status(
         timestamped.append((acquired_at, values, None))
         if graphql_after_samples is not None and _ETA in values:
             graphql_eta = (2 * graphql_after_samples, acquired_at)
+    omitted_plug = untimestamped_plug is None and bool(observed_plugs)
     if (
         observed_plugs
         and "plug_status" not in state.acquired_at
-        and (state.acquired_at or any(values for _, values, _ in timestamped) or len(observed_plugs) > 1)
+        and (omitted_plug or state.acquired_at or any(values for _, values, _ in timestamped) or len(observed_plugs) > 1)
         and not any("plug_status" in values for _, values, _ in timestamped)
     ):
-        # A single raw observation without an overlay is still handled after
-        # merging the focused snapshot.
+        # A single raw observation present in the selected payload can still
+        # be handled after merging the focused snapshot.
         _observe_focused_plugs(state, observed_plugs, ordered_etas, graphql_eta)
     for acquired_at, values, payload in sorted(timestamped, key=lambda sample: sample[0]):
         if state.remember(values, acquired_at, graphql=payload is None):
@@ -553,5 +554,11 @@ def accept_live_electric_status(
         else:
             LOGGER.debug("Ignoring EV sample with no newer fields (acquisition %s)", acquired_at)
     if accepted is None and not state.acquired_at:
-        return untimestamped, _published_values(state, observed_plug=untimestamped_plug)
+        latest_plug = observed_plugs[-1][1] if observed_plugs else None
+        values = _published_values(state, observed_plug=latest_plug)
+        if omitted_plug:
+            # Keep the replacement payload's other fields, but do not let a
+            # missing plug field erase an explicit observation from this poll.
+            values["plug_status"] = latest_plug
+        return untimestamped, values
     return accepted, _published_values(state)
