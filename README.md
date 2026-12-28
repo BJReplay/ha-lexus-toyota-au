@@ -17,6 +17,7 @@
 [![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FBJReplay%2Fha-lexus-toyota-au%2Frefs%2Fheads%2Fmain%2F.github%2Fbadges%2Fmax-downloads.json&style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/releases/latest)
 [![GitHub License](https://img.shields.io/github/license/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au?tab=Apache-2.0-1-ov-file)
 [![GitHub commit activity](https://img.shields.io/github/commit-activity/y/BJReplay/ha-lexus-toyota-au?style=for-the-badge&color=0A84FF)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/BJReplay/ha-lexus-toyota-au/tests.yml?branch=main&label=tests&style=for-the-badge)](https://github.com/BJReplay/ha-lexus-toyota-au/actions/workflows/tests.yml)
 [![Maintenance](https://img.shields.io/maintenance/yes/2026?style=for-the-badge&color=brightgreen)](https://github.com/BJReplay/ha-lexus-toyota-au/commits/main/)
 <!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=BJReplay&repository=ha-lexus-toyota-au&category=integration)
