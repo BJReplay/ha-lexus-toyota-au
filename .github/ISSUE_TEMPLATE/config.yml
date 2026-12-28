@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature Requests & New Vehicle Model Payloads
+    url: https://github.com
+    about: Suggest new features, share raw API payloads or diagnostic enum states from additional Lexus/Toyota AU/NZ models, or ask setup questions.

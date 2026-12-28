@@ -1,0 +1,78 @@
+name: Bug Report
+description: Report a bug or unexpected behavior with the Lexus / Toyota Connected AU integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I have searched existing Issues and Discussions to make sure this is not a duplicate.
+          required: true
+        - label: I am using a Lexus or Toyota Connected account in Australia or New Zealand.
+          required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: A clear description of what happened and what you expected to happen.
+    validations:
+      required: true
+
+  - type: input
+    id: vehicle
+    attributes:
+      label: Vehicle Make, Model, Year & Region
+      placeholder: "e.g., 2024 Toyota RAV4 Hybrid (AU) or 2023 Lexus RZ 450e (NZ)"
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Home Assistant & Integration Version
+      placeholder: "e.g., Home Assistant 2026.11.0, Integration v1.x.x"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps or service/entity actions that trigger the issue.
+      value: |
+        1. 
+        2. 
+        3. 
+    validations:
+      required: true
+
+  - type: textarea
+    id: ev_codes
+    attributes:
+      label: EV / PHEV Diagnostic Sensor States (if applicable)
+      description: If reporting charging or plug issues, enable and paste the raw values of `Connector status code`, `Plug status code`, and `Plug-in history code`.
+      placeholder: |
+        Connector status code: 
+        Plug status code: 
+        Plug-in history code: 
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted Debug Logs
+      description: |
+        Enable debug logging in `configuration.yaml` and paste relevant logs with VINs, tokens, emails, and coordinates redacted:
+        ```yaml
+        logger:
+          default: warning
+          logs:
+            custom_components.lexus_toyota_au: debug
+        ```
+      render: text
+    validations:
+      required: true
