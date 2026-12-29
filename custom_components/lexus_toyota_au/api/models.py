@@ -443,6 +443,9 @@ class LexusAUStatus:
         trip_a = _trip(data, "Trip A", "tripA")
         trip_b = _trip(data, "Trip B", "tripB")
         remaining = _nonnegative_int(data, "remainingChargeTime")
+        engine_running = _engine_state(engine_payload) if engine_payload else None
+        if engine_running is None:
+            engine_running = _engine_state(data)
         ev_range, ev_range_value_unit = _number(data, "evTravelableDistance", "evDistance")
         if ev_range is not None and ev_range < 0:
             ev_range = None
@@ -482,7 +485,7 @@ class LexusAUStatus:
             tire_pressure_updated_at=_timestamp(data, "tirePressureTimestamp"),
             last_vehicle_update=_timestamp(data, "lastTimestamp", "occurrenceDate", "acquisitionDatetime"),
             caution_count=_int(data, "cautionOverallCount"),
-            engine_running=_engine_state(engine_payload) if engine_payload else None,
+            engine_running=engine_running,
             battery_level=_nonnegative_number(data, "chargeRemainingAmount"),
             ev_range=ev_range,
             ev_range_with_climate=_nonnegative_number(data, "evDistanceAC"),
