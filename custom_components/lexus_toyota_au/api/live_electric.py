@@ -33,10 +33,8 @@ CHARGING_FIELDS = (
     "battery_level",
     "ev_range",
     "ev_range_with_climate",
-    "ev_range_unit",
     "remaining_charge_time_minutes",
     "plug_status",
-    "plug_in_history",
     "connector_status",
     "interior_temperature",
 )
