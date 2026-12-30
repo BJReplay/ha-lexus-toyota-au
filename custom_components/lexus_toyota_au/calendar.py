@@ -112,10 +112,7 @@ def _events_for_range(
                 event_end = datetime.combine(event_day, finish.start_time, timezone)
                 events.append(
                     CalendarEvent(
-                        summary=(
-                            f"EV charge (start at {start.start_time:%H:%M}, "
-                            f"finish by {finish.start_time:%H:%M})"
-                        ),
+                        summary=(f"EV charge (start at {start.start_time:%H:%M}, finish by {finish.start_time:%H:%M})"),
                         start=event_start,
                         end=event_end,
                         uid=f"charge-{event_day.isoformat()}-{start.start_time:%H%M}-{finish.start_time:%H%M}",
@@ -139,11 +136,7 @@ def _schedules_of_type(schedules: list[dict[str, Any]], setting_id: int) -> list
     result: list[_Schedule] = []
     for item in schedules:
         item_setting_id = item.get("settingId")
-        if (
-            item.get("enabled") is not True
-            or isinstance(item_setting_id, bool)
-            or item_setting_id != setting_id
-        ):
+        if item.get("enabled") is not True or isinstance(item_setting_id, bool) or item_setting_id != setting_id:
             continue
         start_time = _parse_schedule_time(item.get("startTime"))
         weekdays = _parse_weekdays(item.get("daysOfTheWeek"))
@@ -167,11 +160,7 @@ def _parse_schedule_time(value: Any) -> time | None:
 def _parse_weekdays(value: Any) -> frozenset[int]:
     if not isinstance(value, list):
         return frozenset()
-    return frozenset(
-        _WEEKDAYS[day.casefold()]
-        for day in value
-        if isinstance(day, str) and day.casefold() in _WEEKDAYS
-    )
+    return frozenset(_WEEKDAYS[day.casefold()] for day in value if isinstance(day, str) and day.casefold() in _WEEKDAYS)
 
 
 def _as_local_datetime(value: datetime, timezone: tzinfo) -> datetime:

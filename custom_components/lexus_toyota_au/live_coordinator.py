@@ -157,10 +157,11 @@ def _poll_mode(
     """Return the active mode represented by a snapshot."""
     if snapshot is None:
         return PollMode.NORMAL
-    charging = snapshot.status.plug_status == 40
+    charging = snapshot.status.plug_status == 40 or _ev_metrics_changed(snapshot, previous_snapshot, increasing=True)
     engine_running = (
         snapshot.status.engine_running is True
         or (snapshot.status.speed is not None and snapshot.status.speed > 0)
+        or _ev_metrics_changed(snapshot, previous_snapshot, increasing=False)
         or _driving_fields_changed(snapshot, previous_snapshot)
     )
     if charging and engine_running:
@@ -180,6 +181,26 @@ def _driving_fields_changed(
     if previous_snapshot is None:
         return False
     return any(
-        not field.endswith(("_unit", "_history")) and getattr(snapshot.status, field) != getattr(previous_snapshot.status, field)
+        snapshot is not None
+        and previous_snapshot is not None
+        and getattr(snapshot.status, field) != getattr(previous_snapshot.status, field)
         for field in _DRIVING_FIELDS
+    )
+
+
+def _ev_metrics_changed(
+    snapshot: LexusAUSnapshot,
+    previous_snapshot: LexusAUSnapshot | None,
+    *,
+    increasing: bool,
+) -> bool:
+    """Return whether EV range or charge moved in the requested direction."""
+    if previous_snapshot is None:
+        return False
+    return any(
+        current is not None and previous is not None and (current > previous if increasing else current < previous)
+        for current, previous in (
+            (snapshot.status.ev_range, previous_snapshot.status.ev_range),
+            (snapshot.status.battery_level, previous_snapshot.status.battery_level),
+        )
     )
