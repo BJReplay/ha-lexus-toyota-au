@@ -3,9 +3,8 @@
 import importlib
 import unittest
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import test_climate_preferences
 
@@ -18,6 +17,9 @@ class _CalendarEvent:
     uid: str | None = None
 
 
+_TEST_TIME_ZONE = timezone.utc
+
+
 test_climate_preferences._stub_module(
     "homeassistant.components.calendar",
     CalendarEntity=type("CalendarEntity", (), {}),
@@ -26,8 +28,8 @@ test_climate_preferences._stub_module(
 test_climate_preferences._stub_module(
     "homeassistant.util",
     dt=SimpleNamespace(
-        DEFAULT_TIME_ZONE=ZoneInfo("Australia/Melbourne"),
-        now=lambda: datetime.now(ZoneInfo("Australia/Melbourne")),
+        DEFAULT_TIME_ZONE=_TEST_TIME_ZONE,
+        now=lambda: datetime.now(_TEST_TIME_ZONE),
     ),
 )
 
@@ -67,8 +69,8 @@ def _electric_status(
 
 class ChargeCalendarTests(unittest.IsolatedAsyncioTestCase):
     async def test_returns_weekly_events_on_days_enabled_for_both_schedules(self) -> None:
-        timezone = ZoneInfo("Australia/Melbourne")
-        hass = SimpleNamespace(config=SimpleNamespace(time_zone="Australia/Melbourne"))
+        timezone = _TEST_TIME_ZONE
+        hass = SimpleNamespace(config=SimpleNamespace(time_zone="UTC"))
         coordinator = SimpleNamespace(
             entry=SimpleNamespace(entry_id="test-entry"),
             data=SimpleNamespace(electric_status=_electric_status()),
@@ -98,8 +100,8 @@ class ChargeCalendarTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(calendar.event)
 
     async def test_skips_disabled_or_unpaired_charge_windows(self) -> None:
-        timezone = ZoneInfo("Australia/Melbourne")
-        hass = SimpleNamespace(config=SimpleNamespace(time_zone="Australia/Melbourne"))
+        timezone = _TEST_TIME_ZONE
+        hass = SimpleNamespace(config=SimpleNamespace(time_zone="UTC"))
         coordinator = SimpleNamespace(
             entry=SimpleNamespace(entry_id="test-entry"),
             data=SimpleNamespace(

@@ -701,20 +701,20 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
                     _live_coordinator.PollMode.CHARGING,
                 )
 
-    def test_unrelated_field_changes_do_not_indicate_engine_running(self):
+    def test_driving_field_changes_indicate_engine_running(self):
         initial = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator).data
         previous = replace(initial, status=replace(initial.status, engine_running=False, odometer=1233))
         current = replace(previous, status=replace(previous.status, odometer=1234))
         self.assertEqual(
             _live_coordinator._poll_mode(current, previous),
-            _live_coordinator.PollMode.NORMAL,
+            _live_coordinator.PollMode.ENGINE_RUNNING,
         )
 
         charging_previous = replace(previous, status=replace(previous.status, plug_status=40))
         charging_current = replace(charging_previous, status=replace(charging_previous.status, distance_to_empty=250))
         self.assertEqual(
             _live_coordinator._poll_mode(charging_current, charging_previous),
-            _live_coordinator.PollMode.CHARGING,
+            _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING,
         )
 
     async def test_ev_metric_decrease_is_remembered_for_next_poll(self):

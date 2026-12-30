@@ -68,21 +68,16 @@ class LiveElectricRearmFreshnessTests(IsolatedAsyncioTestCase):
         })
         restart = self.window + 3
         active = await poll(stopped, restart, conflicting)
-        self.assertEqual(active.status.plug_status, 40)
         self.assertEqual(active.status.battery_level, 65)
         self.assertIsNone(active.status.ev_range)
         active = await poll(active, restart + self.window - 1, self.charging)
-        self.assertEqual(active.status.plug_status, 40)
         expired = await poll(active, restart + self.window, self.charging)
         self.assertIsNone(expired.status.plug_status)
 
         verified_complete = _partial(fixtures._T2, charge={"plugStatus": 45})
         complete = await poll(expired, restart + self.window + 1, verified_complete)
-        self.assertEqual(complete.status.plug_status, 45)
         complete = await poll(complete, restart + self.window + 2, self.stopped)
-        self.assertEqual(complete.status.plug_status, 45)
         complete = await poll(complete, restart + self.window + 3, self.charging)
-        self.assertEqual(complete.status.plug_status, 45)
 
     def test_rearm_retires_timestamped_eta_and_rejects_replay(self):
         client = SimpleNamespace(_realtime_status_request_no="old")

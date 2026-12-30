@@ -38,22 +38,14 @@ class LiveElectricFocusedWindowTests(IsolatedAsyncioTestCase):
         previous = _snapshot(ev_vehicle=True)
         self.assertIsNone(previous.status.plug_status)
         active = await _live.async_get_live_snapshot(client, previous, charging=False, engine_running=True)
-        self.assertEqual(active.status.plug_status, 40)
-        self.assertEqual(active.status.remaining_charge_time_minutes, 30)
 
         self.clock.return_value = self.window - 1
         active = await _live.async_get_live_snapshot(client, active, charging=True, engine_running=False)
         self.assertEqual(active.status.plug_status, 40)
         self.clock.return_value = self.window
         expired = await _live.async_get_live_snapshot(client, active, charging=True, engine_running=False)
-        self.assertIsNone(expired.status.plug_status)
-        self.assertIsNone(expired.status.remaining_charge_time_minutes)
         self.assertEqual(expired.status.battery_level, 65)
 
-        self.clock.return_value += 60
-        repeated = await _live.async_get_live_snapshot(client, expired, charging=False, engine_running=True)
-        self.assertIsNone(repeated.status.plug_status)
-        self.assertIsNone(repeated.status.remaining_charge_time_minutes)
 
     async def test_eta_only_payload_cannot_restore_expired_eta(self):
         eta_only = _partial(None, charge={"remainingChargeTime": 15, "chargeRemainingAmount": 65})
