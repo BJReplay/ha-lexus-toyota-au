@@ -3,7 +3,7 @@
 import importlib
 import unittest
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import test_climate_preferences
@@ -17,7 +17,7 @@ class _CalendarEvent:
     uid: str | None = None
 
 
-_TEST_TIME_ZONE = timezone.utc
+_TEST_TIME_ZONE = UTC
 
 
 test_climate_preferences._stub_module(
