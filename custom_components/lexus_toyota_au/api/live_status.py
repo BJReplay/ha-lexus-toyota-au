@@ -23,27 +23,16 @@ _DRIVING_FIELDS = (
     "longitude",
     "location_display_name",
     "location_updated_at",
-    "fuel_level",
-    "fuel_level_unit",
-    "distance_to_empty",
-    "distance_to_empty_unit",
     "odometer",
-    "odometer_unit",
     "trip_a",
-    "trip_a_unit",
     "trip_b",
-    "trip_b_unit",
     "speed",
-    "speed_unit",
     "engine_running",
-    "battery_level",
-    "ev_range",
-    "ev_range_with_climate",
-    "ev_range_unit",
-    "remaining_charge_time_minutes",
-    "plug_status",
-    "plug_in_history",
-    "connector_status",
+)
+
+_RANGE_FIELDS = (
+    "fuel_level",
+    "distance_to_empty",
 )
 
 
@@ -115,9 +104,12 @@ async def async_get_live_snapshot(
         updates.update(_available_fields(parsed, CHARGING_FIELDS))
     if engine_running:
         updates.update(_available_fields(parsed, _DRIVING_FIELDS))
+        updates.update(_available_fields(parsed, _RANGE_FIELDS))
     # A carried-forward or reconciled plug state is not a new observation.
     observed_plug = updates.get("plug_status") if "plug_status" not in electric_values else None
-    allowed_fields = (CHARGING_FIELDS if charging else ()) + (_DRIVING_FIELDS if engine_running else ())
+    allowed_fields = (
+        (CHARGING_FIELDS if charging else ()) + (_DRIVING_FIELDS if engine_running else ()) + (_RANGE_FIELDS if engine_running else ())
+    )
     updates.update({name: value for name, value in electric_values.items() if name in allowed_fields})
     if "plug_status" in allowed_fields and updates.get("plug_status", previous.status.plug_status) == 45:
         updates["remaining_charge_time_minutes"] = None

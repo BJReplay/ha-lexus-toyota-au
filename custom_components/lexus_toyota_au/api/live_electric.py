@@ -33,10 +33,8 @@ CHARGING_FIELDS = (
     "battery_level",
     "ev_range",
     "ev_range_with_climate",
-    "ev_range_unit",
     "remaining_charge_time_minutes",
     "plug_status",
-    "plug_in_history",
     "connector_status",
     "interior_temperature",
 )
@@ -124,9 +122,7 @@ class _ElectricPollState:
     def remember_published_fallback(self, status: LexusAUStatus) -> None:
         """Keep previously published values, without certifying their freshness."""
         if not self.acquired_at:
-            self.provisional.update({
-                name: value for name in CHARGING_FIELDS if (value := getattr(status, name)) is not None
-            })
+            self.provisional.update({name: value for name in CHARGING_FIELDS if (value := getattr(status, name)) is not None})
 
     def observe_plug_fallback(self, plug: int | None) -> None:
         """Record a new plug observation as provisional session evidence."""
@@ -223,10 +219,7 @@ def _electric_full_samples(snapshot: LexusAUSnapshot) -> list[tuple[datetime, di
 def _remember_full_samples(state: _ElectricPollState, snapshot: LexusAUSnapshot) -> None:
     """Merge by field and source time; prefer the dedicated endpoint on ties."""
     samples = [(acquired_at, values, False) for acquired_at, values in _electric_full_samples(snapshot)]
-    samples.extend(
-        (acquired_at, values, True)
-        for acquired_at, values in _graphql_samples(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY))
-    )
+    samples.extend((acquired_at, values, True) for acquired_at, values in _graphql_samples(snapshot.status.raw.get(GRAPHQL_EV_SAMPLE_KEY)))
     for acquired_at, values, graphql in sorted(samples, key=lambda sample: sample[0]):
         state.remember(values, acquired_at, graphql=graphql)
 
@@ -239,12 +232,7 @@ def _published_values(state: _ElectricPollState, *, observed_plug: int | None = 
         # Fill only a missing plug state; do not replace an explicit observation.
         values = {_ETA: None}
         deadline = state.provisional_charging_until
-        if (
-            observed_plug is None
-            and deadline is not None
-            and monotonic() < deadline
-            and state.provisional.get("plug_status") == 40
-        ):
+        if observed_plug is None and deadline is not None and monotonic() < deadline and state.provisional.get("plug_status") == 40:
             values["plug_status"] = 40
         return values
     values = {name: state.values.get(name, state.provisional.get(name)) for name in CHARGING_FIELDS}
@@ -484,12 +472,7 @@ def _observe_focused_plugs(
             # Do not open a window for a start superseded by a stop in this poll.
             continue
         deadline = state.provisional_charging_until
-        if (
-            plug in _STOPPED_PLUG_STATES
-            and deadline is not None
-            and not state.provisional_stop_observed
-            and monotonic() >= deadline
-        ):
+        if plug in _STOPPED_PLUG_STATES and deadline is not None and not state.provisional_stop_observed and monotonic() >= deadline:
             # Retire pre-stop ETA samples. A discarded GraphQL timestamp must
             # not block an equal or earlier realtime ETA from after the stop.
             for eta_index, acquired_at, eta in ordered_etas:

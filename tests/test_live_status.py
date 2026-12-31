@@ -111,7 +111,6 @@ class LiveStatusTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(updated.status.speed, 61)
-        self.assertEqual(updated.status.speed_unit, "km/h")
         self.assertFalse(updated.status.engine_running)
         self.assertEqual(updated.status.battery_level, 70)
         self.assertIs(updated.climate_settings, previous.climate_settings)

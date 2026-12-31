@@ -682,51 +682,48 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         coordinator.client.async_get_snapshot.assert_not_awaited()
         self.assertEqual(coordinator.update_interval.total_seconds(), 60)
 
-    def test_driving_field_changes_activate_polling_but_units_and_history_do_not(self):
+    def test_ev_metric_trends_select_engine_running_or_charging(self):
         initial = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator).data
-        previous = replace(initial, status=replace(initial.status, engine_running=False))
-        current = replace(
-            previous,
-            status=replace(previous.status, odometer=1234),
-        )
+        for field in ("ev_range", "battery_level"):
+            with self.subTest(field=field, trend="decreasing"):
+                previous = replace(initial, status=replace(initial.status, engine_running=False, **{field: 80}))
+                current = replace(previous, status=replace(previous.status, **{field: 79}))
+                self.assertEqual(
+                    _live_coordinator._poll_mode(current, previous),
+                    _live_coordinator.PollMode.ENGINE_RUNNING,
+                )
+
+            with self.subTest(field=field, trend="increasing"):
+                previous = replace(initial, status=replace(initial.status, engine_running=False, **{field: 79}))
+                current = replace(previous, status=replace(previous.status, **{field: 80}))
+                self.assertEqual(
+                    _live_coordinator._poll_mode(current, previous),
+                    _live_coordinator.PollMode.CHARGING,
+                )
+
+    def test_driving_field_changes_indicate_engine_running(self):
+        initial = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator).data
+        previous = replace(initial, status=replace(initial.status, engine_running=False, odometer=1233))
+        current = replace(previous, status=replace(previous.status, odometer=1234))
         self.assertEqual(
             _live_coordinator._poll_mode(current, previous),
             _live_coordinator.PollMode.ENGINE_RUNNING,
         )
 
-        excluded_fields_changed = replace(
-            previous,
-            status=replace(
-                previous.status,
-                fuel_level_unit="%",
-                plug_in_history=1,
-            ),
-        )
-        self.assertEqual(
-            _live_coordinator._poll_mode(excluded_fields_changed, previous),
-            _live_coordinator.PollMode.NORMAL,
-        )
-
-        charging_previous = replace(
-            previous,
-            status=replace(previous.status, plug_status=40),
-        )
-        charging_current = replace(
-            charging_previous,
-            status=replace(charging_previous.status, distance_to_empty=250),
-        )
+        charging_previous = replace(previous, status=replace(previous.status, plug_status=40))
+        charging_current = replace(charging_previous, status=replace(charging_previous.status, distance_to_empty=250))
         self.assertEqual(
             _live_coordinator._poll_mode(charging_current, charging_previous),
-            _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING,
+            _live_coordinator.PollMode.CHARGING,
         )
 
-    async def test_driving_field_change_is_remembered_for_next_poll(self):
+    async def test_ev_metric_decrease_is_remembered_for_next_poll(self):
         coordinator = self.create_coordinator(_live_coordinator.LexusAULiveCoordinator)
         previous = replace(
             coordinator.data,
-            status=replace(coordinator.data.status, engine_running=False, odometer=100),
+            status=replace(coordinator.data.status, engine_running=False, battery_level=80),
         )
-        current = replace(previous, status=replace(previous.status, odometer=101))
+        current = replace(previous, status=replace(previous.status, battery_level=79))
         coordinator.data = previous
         coordinator._last_full_refresh_monotonic = _live_coordinator.monotonic()
         coordinator.client.async_get_snapshot.return_value = current

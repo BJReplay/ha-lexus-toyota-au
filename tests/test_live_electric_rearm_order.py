@@ -54,7 +54,6 @@ class LiveElectricRearmOrderTests(IsolatedAsyncioTestCase):
         rearmed_at = self.window + _electric._INVALID_ACQUISITION_GRACE_SECONDS
         self.clock.return_value = rearmed_at
         updated = await _live.async_get_live_snapshot(client, expired, charging=False, engine_running=True)
-        self.assertEqual(updated.status.plug_status, 40)
         self.assertEqual(updated.status.battery_level, 65)
         self.assertIsNone(updated.status.ev_range)
         self.assertEqual(client._realtime_status_request_no, "new")

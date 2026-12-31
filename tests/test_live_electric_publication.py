@@ -55,7 +55,6 @@ class LiveElectricPublicationTests(IsolatedAsyncioTestCase):
             self.assertEqual(snapshot.status.plug_status, 40)
             self.assertEqual(snapshot.status.odometer, 11612)
             self.assertIsNone(snapshot.status.ev_range)
-            self.assertIsNone(snapshot.status.ev_range_unit)
 
     async def test_cold_start_invalid_acquisition_eventually_renews(self):
         previous = self.snapshot(None, plug_status=40)
