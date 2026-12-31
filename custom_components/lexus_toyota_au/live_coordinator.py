@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignor
 
 from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
 from .api.live_electric import reconcile_full_electric_status
-from .api.live_status import _DRIVING_FIELDS, async_get_live_snapshot
+from .api.live_status import _DRIVING_FIELDS, _RANGE_FIELDS, async_get_live_snapshot
 from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
 from .coordinator import LexusAUCoordinator
 
@@ -163,6 +163,7 @@ def _poll_mode(
         or (snapshot.status.speed is not None and snapshot.status.speed > 0)
         or _ev_metrics_changed(snapshot, previous_snapshot, increasing=False)
         or _driving_fields_changed(snapshot, previous_snapshot)
+        or _range_fields_changed(snapshot, previous_snapshot, increasing=False)
     )
     if charging and engine_running:
         return PollMode.CHARGING_AND_ENGINE_RUNNING
@@ -177,7 +178,7 @@ def _driving_fields_changed(
     snapshot: LexusAUSnapshot,
     previous_snapshot: LexusAUSnapshot | None,
 ) -> bool:
-    """Return whether a non-unit, non-history driving field changed."""
+    """Return whether a driving field changed."""
     if previous_snapshot is None:
         return False
     return any(
@@ -185,6 +186,21 @@ def _driving_fields_changed(
         and previous_snapshot is not None
         and getattr(snapshot.status, field) != getattr(previous_snapshot.status, field)
         for field in _DRIVING_FIELDS
+    )
+
+
+def _range_fields_changed(
+    snapshot: LexusAUSnapshot,
+    previous_snapshot: LexusAUSnapshot | None,
+    *,
+    increasing: bool,
+) -> bool:
+    """Return whether a range field changed."""
+    if previous_snapshot is None:
+        return False
+    return any(
+        current is not None and previous is not None and (current > previous if increasing else current < previous)
+        for current, previous in ((getattr(snapshot.status, field), getattr(previous_snapshot.status, field)) for field in _RANGE_FIELDS)
     )
 
 
