@@ -24,6 +24,7 @@ from .api.exceptions import (
     LexusAUInvalidOTPError,
     LexusAUOTPChannelRequired,
     LexusAUOTPRequired,
+    LexusAUProtocolError,
     LexusAURequestError,
 )
 from .api.models import LexusAUVehicleOverview
@@ -137,20 +138,35 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
             if not (otp := user_input.get(CONF_OTP, "").strip()):
                 errors["base"] = "invalid_otp"
             else:
+                otp_succeeded = False
                 try:
                     result = await self._auth_client.async_submit_otp(otp)
+                    otp_succeeded = True
                     vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
                 except LexusAUOTPChannelRequired as err:
                     self._otp_channel_choices = err.choices
                     return await self.async_step_otp_channel()
-                except (LexusAUOTPRequired, LexusAUInvalidOTPError):
+                except LexusAUOTPRequired:
+                    if otp_succeeded:
+                        return await self.async_step_otp()
+                    errors["base"] = "invalid_otp"
+                except LexusAUInvalidOTPError:
                     errors["base"] = "invalid_otp"
                 except LexusAUAuthError:
+                    if otp_succeeded:
+                        self._clear_auth_client()
+                        return self._show_user_form({"base": "invalid_auth"})
                     errors["base"] = "invalid_auth"
                 except (LexusAURequestError, httpx.HTTPError):
+                    if otp_succeeded:
+                        self._clear_auth_client()
+                        return self._show_user_form({"base": "cannot_connect"})
                     errors["base"] = "cannot_connect"
                 except Exception:
                     LOGGER.exception("Unexpected Lexus AU OTP-flow failure")
+                    if otp_succeeded:
+                        self._clear_auth_client()
+                        return self._show_user_form({"base": "unknown"})
                     errors["base"] = "unknown"
                 else:
                     return await self._async_handle_vehicles(vehicles)
@@ -185,8 +201,10 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
                 return await self._async_restart_authentication()
             channel = user_input[CONF_OTP_CHANNEL]
             self._pending_data[CONF_OTP_CHANNEL] = channel
+            channel_selected = False
             try:
                 result = await self._auth_client.async_select_otp_channel(channel)
+                channel_selected = True
                 vehicles = result if isinstance(result, list) else await self._auth_client.async_get_vehicles()
             except LexusAUOTPChannelRequired as err:
                 self._otp_channel_choices = err.choices
@@ -194,11 +212,20 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
             except LexusAUOTPRequired:
                 return await self.async_step_otp()
             except LexusAUAuthError:
+                if channel_selected:
+                    self._clear_auth_client()
+                    return self._show_user_form({"base": "invalid_auth"})
                 errors["base"] = "invalid_auth"
             except (LexusAURequestError, httpx.HTTPError):
+                if channel_selected:
+                    self._clear_auth_client()
+                    return self._show_user_form({"base": "cannot_connect"})
                 errors["base"] = "cannot_connect"
             except Exception:
                 LOGGER.exception("Unexpected Lexus AU OTP-channel-flow failure")
+                if channel_selected:
+                    self._clear_auth_client()
+                    return self._show_user_form({"base": "unknown"})
                 errors["base"] = "unknown"
             else:
                 return await self._async_handle_vehicles(vehicles)
@@ -271,16 +298,31 @@ class LexusAUConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: igno
         self._vehicles = {vehicle.vin: vehicle for vehicle in vehicles}
         existing_vin = self._reauth_entry.data.get(CONF_VIN) if self._reauth_entry else None
         if isinstance(existing_vin, str) and existing_vin.upper() in self._vehicles:
-            return await self._async_select_and_finish(existing_vin.upper())
+            return await self._async_select_vehicle_or_retry(existing_vin.upper())
         if len(vehicles) == 1:
-            return await self._async_select_and_finish(vehicles[0].vin)
+            return await self._async_select_vehicle_or_retry(vehicles[0].vin)
         return await self.async_step_vehicle()
 
-    async def async_step_vehicle(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def _async_select_vehicle_or_retry(self, vin: str) -> Any:
+        try:
+            return await self._async_select_and_finish(vin)
+        except (LexusAUAuthError, LexusAUProtocolError, LexusAURequestError, httpx.HTTPError):
+            LOGGER.debug("Vehicle validation failed after authentication; returning to vehicle selection")
+            return await self.async_step_vehicle(errors={"base": "cannot_connect"})
+        except Exception:
+            LOGGER.exception("Unexpected Lexus AU vehicle validation failure")
+            return await self.async_step_vehicle(errors={"base": "unknown"})
+
+    async def async_step_vehicle(
+        self,
+        user_input: dict[str, Any] | None = None,
+        *,
+        errors: dict[str, str] | None = None,
+    ) -> Any:
         """Let the user choose when the account has more than one vehicle."""
         if self._auth_client is None or self._pending_data is None or not self._vehicles:
             return self.async_abort(reason="vehicle_selection_expired")
-        errors: dict[str, str] = {}
+        errors = errors or {}
         if user_input is not None:
             try:
                 return await self._async_select_and_finish(user_input[CONF_VIN])

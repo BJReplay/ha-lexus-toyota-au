@@ -148,8 +148,15 @@ class LexusAUBaseClient:
 
     async def async_test_selected_vehicle(self) -> None:
         """Validate the selected vehicle without fetching optional status data."""
-        self._require_selected_vehicle()
-        await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
+        selected = self._require_selected_vehicle()
+        try:
+            await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
+        except (LexusAURequestError, httpx.HTTPError):
+            if self._brand_profile.key != BRAND_TOYOTA:
+                raise
+            vehicles = await self.async_get_vehicles()
+            if not any(vehicle.vin.upper() == selected.vin.upper() for vehicle in vehicles):
+                raise LexusAUProtocolError("The selected vehicle is no longer associated with this account")
 
     async def async_get_vehicles(self) -> list[LexusAUVehicleOverview]:
         """Fetch the vehicles associated with the authenticated account."""
@@ -172,7 +179,17 @@ class LexusAUBaseClient:
         self._require_selected_vehicle()
         account = await self._async_api_request("GET", ACCOUNT_PATH, profile="account")
         vehicle = await self.async_get_vehicle_overview()
-        route_status = await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
+        try:
+            route_status = await self._async_api_request("GET", REMOTE_STATUS_PATH, profile="route")
+        except (LexusAURequestError, httpx.HTTPError) as err:
+            if self._brand_profile.key != BRAND_TOYOTA:
+                raise
+            LOGGER.debug(
+                "Toyota route status unavailable for generation %s; continuing with optional status sources: %s",
+                vehicle.generation,
+                err,
+            )
+            route_status = {}
         extras: dict[str, dict[str, Any]] = {"account": account}
 
         async def optional(name: str, path: str, profile: HeaderProfile) -> None:
@@ -798,6 +815,53 @@ def _toyota_graphql_telemetry(vehicle_status: dict[str, Any]) -> dict[str, Any]:
                 payload[trip] = value
 
     vehicle_state = vehicle_status.get("vehicleState")
+    if isinstance(vehicle_state, dict):
+        categories = (
+            ("doors", "driverSide", "Driver Side", "Door"),
+            ("doors", "passengerSide", "Passenger Side", "Door"),
+            ("doors", "rearDriverSide", "Driver Side", "Rear Door"),
+            ("doors", "rearPassengerSide", "Passenger Side", "Rear Door"),
+            ("windows", "driverSide", "Driver Side", "Window"),
+            ("windows", "passengerSide", "Passenger Side", "Window"),
+            ("windows", "rearDriverSide", "Driver Side", "Rear Window"),
+            ("windows", "rearPassengerSide", "Passenger Side", "Rear Window"),
+        )
+        door_payload: list[dict[str, Any]] = []
+        for source, position, category, section in categories:
+            groups = vehicle_state.get(source)
+            item = groups.get(position) if isinstance(groups, dict) else None
+            values = _graphql_vehicle_state_values(item)
+            if values:
+                door_payload.append(
+                    {"category": category, "sections": [{"section": section, "values": values}]}
+                )
+
+        for source in ("hatch", "trunk", "tailgate"):
+            values = _graphql_vehicle_state_values(vehicle_state.get(source))
+            if values:
+                door_payload.append(
+                    {"category": "Other", "sections": [{"section": "Hatch", "values": values}]}
+                )
+                break
+        for source, section in (("hood", "Bonnet"), ("moonroof", "Moonroof")):
+            values = _graphql_vehicle_state_values(vehicle_state.get(source))
+            if values:
+                door_payload.append(
+                    {"category": "Other", "sections": [{"section": section, "values": values}]}
+                )
+        if door_payload:
+            payload["graphqlVehicleState"] = door_payload
+
+        engine = vehicle_state.get("engine")
+        if isinstance(engine, dict):
+            engine_values = dict(engine)
+            running = engine.get("running")
+            if isinstance(running, bool):
+                engine_values["status"] = "1" if running else "0"
+            if engine_values.get("status") is not None:
+                engine_values["vin"] = vehicle_status.get("vin")
+                payload["engine"] = engine_values
+
     tires = vehicle_state.get("tires") if isinstance(vehicle_state, dict) else None
     if isinstance(tires, dict):
         for source, target in (
@@ -822,8 +886,16 @@ def _toyota_graphql_telemetry(vehicle_status: dict[str, Any]) -> dict[str, Any]:
     electric = vehicle_status.get("electric")
     battery = electric.get("battery") if isinstance(electric, dict) else None
     if isinstance(battery, dict):
+        for source in ("chargeRemainingAmount", "stateOfChargeDisplay", "plugInEnergy"):
+            value = battery.get(source)
+            if (
+                isinstance(value, dict)
+                and isinstance(value.get("value"), (int, float))
+                and not isinstance(value.get("value"), bool)
+            ):
+                payload["chargeRemainingAmount"] = value
+                break
         for source, target in (
-            ("chargeRemainingAmount", "chargeRemainingAmount"),
             ("travelableDistance", "evTravelableDistance"),
             ("travelableDistanceAC", "evDistanceAC"),
         ):
@@ -842,12 +914,31 @@ def _toyota_graphql_telemetry(vehicle_status: dict[str, Any]) -> dict[str, Any]:
             payload["remainingChargeTime"] = remaining_time
         connector = charging.get("connector")
         if isinstance(connector, dict):
-            for source, target in (("plugStatus", "plugStatus"), ("status", "connectorStatus")):
-                value = connector.get(source)
-                if value is not None:
-                    payload[target] = value
+            plug_status = connector.get("plugStatus")
+            if isinstance(plug_status, int) and not isinstance(plug_status, bool):
+                payload["plugStatus"] = plug_status
+            elif plug_status == "VehicleStop":
+                payload["plugStatus"] = 12
+
+            connector_status = connector.get("status")
+            if isinstance(connector_status, int) and not isinstance(connector_status, bool):
+                payload["connectorStatus"] = connector_status
+            elif connector_status == "NotConnected":
+                payload["connectorStatus"] = 2
 
     return {"payload": payload}
+
+
+def _graphql_vehicle_state_values(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, dict):
+        return []
+    values = []
+    for key in ("position", "lock"):
+        state = value.get(key)
+        status = state.get("status") if isinstance(state, dict) else None
+        if isinstance(status, str) and status:
+            values.append({"value": status})
+    return values
 
 
 def _merge_payload_sections(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:

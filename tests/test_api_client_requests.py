@@ -224,6 +224,129 @@ class LexusAUClientRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.args, ("GET", "/v1/remote/route/status"))
         self.assertEqual(request.kwargs, {"profile": "route"})
 
+    async def test_toyota_selected_vehicle_validation_falls_back_to_vehicle_list(self) -> None:
+        client = self.create_client()
+        client._brand_profile = get_brand_profile("toyota")
+        selected = _client_module.LexusAUVehicleOverview(vin="TESTVIN")
+        client._vehicle_overview = selected
+
+        async def request(method: str, path: str, **kwargs: object) -> dict[str, object]:
+            if path == _client_module.REMOTE_STATUS_PATH:
+                raise LexusAURequestError("route status failed", status_code=500)
+            if path == _client_module.VEHICLE_GUID_PATH:
+                return {"payload": [{"vin": "TESTVIN"}]}
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+        client._async_api_request = AsyncMock(side_effect=request)
+
+        await client.async_test_selected_vehicle()
+
+        self.assertEqual(
+            [call.args[1] for call in client._async_api_request.await_args_list],
+            [_client_module.REMOTE_STATUS_PATH, _client_module.VEHICLE_GUID_PATH],
+        )
+
+    async def test_toyota_snapshot_continues_when_route_status_returns_500(self) -> None:
+        client = self.create_snapshot_client(brand="toyota")
+        client.async_login = AsyncMock()
+        client._http = SimpleNamespace(
+            post=AsyncMock(
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "data": {
+                            "getVehicleStatus": {
+                                "telemetry": {"odo": {"value": 123, "unit": "km"}}
+                            }
+                        }
+                    },
+                )
+            )
+        )
+        original_request = client._async_api_request
+
+        async def request(method: str, path: str, **kwargs: object) -> dict[str, object]:
+            if path == _client_module.REMOTE_STATUS_PATH:
+                raise LexusAURequestError("route status failed", status_code=500)
+            return await original_request(method, path, **kwargs)
+
+        client._async_api_request = AsyncMock(side_effect=request)
+
+        with patch.object(_client_module.httpx, "codes", SimpleNamespace(UNAUTHORIZED=401), create=True):
+            snapshot = await client.async_get_snapshot()
+
+        self.assertEqual(snapshot.status.odometer, 123)
+        self.assertIsNotNone(snapshot.climate_settings)
+        client._http.post.assert_awaited_once()
+
+    async def test_toyota_graphql_maps_vehicle_states_and_ev_fallbacks(self) -> None:
+        telemetry = _client_module._toyota_graphql_telemetry(
+            {
+                "vin": "TESTVIN",
+                "vehicleState": {
+                    "doors": {
+                        "driverSide": {"lock": {"status": "Locked"}, "position": {"status": "Closed"}},
+                        "passengerSide": {"lock": {"status": "Locked"}, "position": {"status": "Closed"}},
+                        "rearDriverSide": {"lock": {"status": "Locked"}, "position": {"status": "Closed"}},
+                        "rearPassengerSide": {"lock": {"status": "Locked"}, "position": {"status": "Closed"}},
+                    },
+                    "windows": {
+                        "driverSide": {"position": {"status": "Closed"}},
+                        "passengerSide": {"position": {"status": "Closed"}},
+                        "rearDriverSide": {"position": {"status": "Closed"}},
+                        "rearPassengerSide": {"position": {"status": "Closed"}},
+                    },
+                    "hatch": {"position": {"status": "Closed"}},
+                    "hood": {"position": {"status": "Closed"}},
+                    "moonroof": {"position": {"status": "Open"}},
+                    "engine": {"running": True},
+                },
+                "electric": {
+                    "battery": {
+                        "chargeRemainingAmount": None,
+                        "stateOfChargeDisplay": None,
+                        "plugInEnergy": {"unit": "%", "value": 67},
+                    },
+                    "charging": {
+                        "connector": {
+                            "status": "NotConnected",
+                            "plugStatus": "VehicleStop",
+                        }
+                    },
+                },
+            }
+        )
+
+        status = _client_module.LexusAUStatus.from_payload(telemetry)
+
+        self.assertEqual(status.battery_level, 67)
+        self.assertEqual(status.engine_running, True)
+        self.assertEqual(status.connector_status_state, "Unplugged")
+        self.assertEqual(status.plug_status_state, "Unplugged or Charger Off")
+        self.assertEqual(len(status.door_states), 11)
+        self.assertTrue(status.all_doors_locked)
+        self.assertFalse(status.door_states["moonroof"].closed)
+
+        state_of_charge = _client_module._toyota_graphql_telemetry(
+            {"electric": {"battery": {"stateOfChargeDisplay": {"unit": "%", "value": 42}}}}
+        )
+        self.assertEqual(_client_module.LexusAUStatus.from_payload(state_of_charge).battery_level, 42)
+        unsupported_enums = _client_module._toyota_graphql_telemetry(
+            {
+                "electric": {
+                    "charging": {
+                        "connector": {
+                            "status": "Connected",
+                            "plugStatus": "Charging",
+                        }
+                    }
+                }
+            }
+        )
+        unsupported_status = _client_module.LexusAUStatus.from_payload(unsupported_enums)
+        self.assertIsNone(unsupported_status.connector_status)
+        self.assertIsNone(unsupported_status.plug_status)
+
     async def test_http_failures_preserve_status_for_transient_classification(self) -> None:
         for status_code, transient in ((504, True), (503, True), (408, True), (429, True), (400, False), (401, False), (403, False)):
             with self.subTest(status_code=status_code):

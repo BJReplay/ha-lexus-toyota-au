@@ -160,6 +160,7 @@ LexusAUConfigFlow = _flow_module.LexusAUConfigFlow
 LexusAUAuthError = _exceptions_module.LexusAUAuthError
 LexusAUOTPChannelRequired = _exceptions_module.LexusAUOTPChannelRequired
 LexusAUOTPRequired = _exceptions_module.LexusAUOTPRequired
+LexusAURequestError = _exceptions_module.LexusAURequestError
 
 
 class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
@@ -260,6 +261,102 @@ class LexusAUReauthFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["step_id"], "otp")
         self.assertEqual(flow._pending_data["otp_channel"], "email")
         client.async_select_otp_channel.assert_awaited_once_with("email")
+
+    async def test_consumed_otp_vehicle_validation_failure_shows_vehicle_retry(self) -> None:
+        flow, _ = self.create_flow()
+        flow._pending_data = {
+            "brand": "lexus",
+            "email": "owner@example.com",
+            "password": "stored-password",
+            "device_id": "existing-device",
+        }
+        vehicle = _flow_module.LexusAUVehicleOverview(vin="TESTVIN")
+        client = SimpleNamespace(
+            async_submit_otp=AsyncMock(return_value=[vehicle]),
+            select_vehicle=MagicMock(),
+            async_test_selected_vehicle=AsyncMock(
+                side_effect=LexusAURequestError("route status failed", status_code=500)
+            ),
+        )
+        flow._auth_client = client
+
+        result = await flow.async_step_otp({"otp": "123456"})
+
+        self.assertEqual(result["step_id"], "vehicle")
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.assertNotEqual(result["step_id"], "otp")
+
+    async def test_consumed_otp_vehicle_discovery_failure_returns_to_credentials(self) -> None:
+        flow, _ = self.create_flow()
+        flow._pending_data = {
+            "brand": "lexus",
+            "email": "owner@example.com",
+            "password": "stored-password",
+            "device_id": "existing-device",
+        }
+        client = SimpleNamespace(
+            async_submit_otp=AsyncMock(return_value=None),
+            async_get_vehicles=AsyncMock(
+                side_effect=LexusAURequestError("vehicle list unavailable", status_code=500)
+            ),
+        )
+        flow._auth_client = client
+
+        result = await flow.async_step_otp({"otp": "123456"})
+
+        self.assertEqual(result["step_id"], "user")
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+        self.assertIsNone(flow._auth_client)
+
+    async def test_otp_channel_vehicle_validation_failure_shows_vehicle_retry(self) -> None:
+        flow, _ = self.create_flow()
+        flow._pending_data = {
+            "brand": "lexus",
+            "email": "owner@example.com",
+            "password": "stored-password",
+            "device_id": "existing-device",
+        }
+        flow._otp_channel_choices = ("Email",)
+        vehicle = _flow_module.LexusAUVehicleOverview(vin="TESTVIN")
+        client = SimpleNamespace(
+            async_select_otp_channel=AsyncMock(return_value=[vehicle]),
+            select_vehicle=MagicMock(),
+            async_test_selected_vehicle=AsyncMock(
+                side_effect=LexusAURequestError("route status failed", status_code=500)
+            ),
+        )
+        flow._auth_client = client
+
+        result = await flow.async_step_otp_channel(
+            {"otp_channel": "Email", "otp_action": "continue"}
+        )
+
+        self.assertEqual(result["step_id"], "vehicle")
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
+
+    async def test_restart_vehicle_validation_failure_shows_vehicle_retry(self) -> None:
+        flow, _ = self.create_flow()
+        flow._pending_data = {
+            "brand": "lexus",
+            "email": "owner@example.com",
+            "password": "stored-password",
+            "device_id": "existing-device",
+        }
+        vehicle = _flow_module.LexusAUVehicleOverview(vin="TESTVIN")
+        new_client = SimpleNamespace(
+            async_get_vehicles=AsyncMock(return_value=[vehicle]),
+            select_vehicle=MagicMock(),
+            async_test_selected_vehicle=AsyncMock(
+                side_effect=LexusAURequestError("route status failed", status_code=500)
+            ),
+        )
+        flow._auth_client = SimpleNamespace()
+
+        with patch.object(_flow_module, "LexusAUClient", return_value=new_client):
+            result = await flow._async_restart_authentication()
+
+        self.assertEqual(result["step_id"], "vehicle")
+        self.assertEqual(result["errors"], {"base": "cannot_connect"})
 
     async def test_otp_can_restart_authentication_for_a_new_challenge(self) -> None:
         flow, _ = self.create_flow()
