@@ -714,7 +714,7 @@ class ClimatePreferencesTests(unittest.IsolatedAsyncioTestCase):
         charging_current = replace(charging_previous, status=replace(charging_previous.status, distance_to_empty=250))
         self.assertEqual(
             _live_coordinator._poll_mode(charging_current, charging_previous),
-            _live_coordinator.PollMode.CHARGING_AND_ENGINE_RUNNING,
+            _live_coordinator.PollMode.CHARGING,
         )
 
     async def test_ev_metric_decrease_is_remembered_for_next_poll(self):
