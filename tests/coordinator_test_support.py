@@ -10,6 +10,8 @@ from enum import IntFlag, StrEnum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import test_config_flow  # Reuse the repository's optional-dependency stubs.
+
 _models = importlib.import_module("custom_components.lexus_toyota_au.api.models")
 _client = importlib.import_module("custom_components.lexus_toyota_au.api.client")
 _api = sys.modules["custom_components.lexus_toyota_au.api"]
