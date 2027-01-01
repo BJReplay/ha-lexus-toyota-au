@@ -13,11 +13,15 @@ from homeassistant.helpers.update_coordinator import UpdateFailed  # type: ignor
 
 from .api import LexusAUAuthError, LexusAURequestError, LexusAUSnapshot
 from .api.live_electric import reconcile_full_electric_status
-from .api.live_status import _DRIVING_FIELDS, _RANGE_FIELDS, async_get_live_snapshot
+from .api.live_status import _RANGE_FIELDS, async_get_live_snapshot
 from .const import ACTIVE_REFRESH_INTERVAL_SECONDS, BACKGROUND_POLL_MAX_BACKOFF_FACTOR
 from .coordinator import LexusAUCoordinator
 
 LOGGER = logging.getLogger(__name__)
+
+_DRIVING_LOCATION_FIELDS = ("latitude", "longitude")
+_DRIVING_DISTANCE_FIELDS = ("odometer", "trip_a", "trip_b")
+_LOCATION_CHANGE_THRESHOLD = 0.0001
 
 
 class PollMode(StrEnum):
@@ -162,7 +166,7 @@ def _poll_mode(
         snapshot.status.engine_running is True
         or (snapshot.status.speed is not None and snapshot.status.speed > 0)
         or _ev_metrics_changed(snapshot, previous_snapshot, increasing=False)
-        or _driving_fields_changed(snapshot, previous_snapshot)
+        or _driving_activity_changed(snapshot, previous_snapshot)
         or _range_fields_changed(snapshot, previous_snapshot, increasing=False)
     )
     if charging and engine_running:
@@ -174,19 +178,26 @@ def _poll_mode(
     return PollMode.NORMAL
 
 
-def _driving_fields_changed(
+def _driving_activity_changed(
     snapshot: LexusAUSnapshot,
     previous_snapshot: LexusAUSnapshot | None,
 ) -> bool:
-    """Return whether a driving field changed."""
+    """Return whether location or accumulated distance indicates movement."""
     if previous_snapshot is None:
         return False
-    return any(
-        snapshot is not None
-        and previous_snapshot is not None
-        and getattr(snapshot.status, field) != getattr(previous_snapshot.status, field)
-        for field in _DRIVING_FIELDS
+    location_changed = any(
+        current is not None and previous is not None and round(abs(current - previous), 6) >= _LOCATION_CHANGE_THRESHOLD
+        for current, previous in (
+            (getattr(snapshot.status, field), getattr(previous_snapshot.status, field)) for field in _DRIVING_LOCATION_FIELDS
+        )
     )
+    distance_increased = any(
+        current is not None and previous is not None and current > previous
+        for current, previous in (
+            (getattr(snapshot.status, field), getattr(previous_snapshot.status, field)) for field in _DRIVING_DISTANCE_FIELDS
+        )
+    )
+    return location_changed or distance_increased
 
 
 def _range_fields_changed(
