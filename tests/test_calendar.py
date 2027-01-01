@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-import test_climate_preferences
+from coordinator_test_support import _stub_module
 
 
 @dataclass
@@ -20,12 +20,12 @@ class _CalendarEvent:
 _TEST_TIME_ZONE = UTC
 
 
-test_climate_preferences._stub_module(
+_stub_module(
     "homeassistant.components.calendar",
     CalendarEntity=type("CalendarEntity", (), {}),
     CalendarEvent=_CalendarEvent,
 )
-test_climate_preferences._stub_module(
+_stub_module(
     "homeassistant.util",
     dt=SimpleNamespace(
         DEFAULT_TIME_ZONE=_TEST_TIME_ZONE,

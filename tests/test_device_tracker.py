@@ -5,14 +5,14 @@ import sys
 import unittest
 from types import SimpleNamespace
 
-import test_climate_preferences  # Reuse the repository's optional-dependency stubs.
+from coordinator_test_support import _stub_module
 
 if not hasattr(sys.modules["homeassistant"], "__file__"):
-    test_climate_preferences._stub_module(
+    _stub_module(
         "homeassistant.components.device_tracker",
         TrackerEntity=type("TrackerEntity", (), {}),
     )
-    test_climate_preferences._stub_module(
+    _stub_module(
         "homeassistant.components.device_tracker.const",
         SourceType=SimpleNamespace(GPS="gps"),
     )
